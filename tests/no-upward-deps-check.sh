@@ -86,7 +86,7 @@ self_test() {
     if ! "$0" --root "$tmp/clean" >/dev/null; then echo "FAIL the clean tree is refused"; return 1; fi
     local arm n=0 file line what
     local arms=(
-        "src/planted.c|#include <omx-plugins/omx_panel_description.h>|an include"
+        "src/planted.c|#include <omx-plugins/panel_description.h>|an include"
         "Makefile|	@pkg-config --exists omxplugins|a pkg-config ask"
         ".github/workflows/ci.yml|          dnf install -y omx-plugins-devel|a CI install"
         ".github/workflows/ci.yml|          dnf install -y omx-dsp-devel omx-plugins-clap|a CI install of the CLAP plugin package"

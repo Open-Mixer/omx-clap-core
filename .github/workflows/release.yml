@@ -49,6 +49,10 @@ on:
         description: 'Build against the staging channel, above the real one: a dry run only, never a tag or a publish'
         type: boolean
         default: false
+      channel-level:
+        description: "ci.yml's dry run of a wave line: the wave's devel channel, devel/<wave>, read above staging; empty off a wave"
+        type: string
+        default: ''
       same_pass:
         description: 'Packages other repositories release later in the same pass, space separated; empty reads .github/release-same-pass at the commit built'
         type: string
@@ -81,6 +85,7 @@ jobs:
     with:
       staged: ${{ inputs.staged == true }}
       staging: ${{ inputs.staging == true }}
+      channel-level: ${{ inputs.channel-level || '' }}
       same-pass: ${{ needs.samepass.outputs.list }}
       package-name: omx-clap-host
       publish: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
@@ -94,6 +99,7 @@ jobs:
     with:
       staged: ${{ inputs.staged == true }}
       staging: ${{ inputs.staging == true }}
+      channel-level: ${{ inputs.channel-level || '' }}
       same-pass: ${{ needs.samepass.outputs.list }}
       package-name: omx-clap-host
       publish: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}

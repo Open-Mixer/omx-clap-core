@@ -64,8 +64,8 @@
 ************************************************************************************************************************
 */
 
-#ifndef CLAP_STAGE_H
-#define CLAP_STAGE_H
+#ifndef OMX_CLAP_STAGE_H
+#define OMX_CLAP_STAGE_H
 
 
 /*
@@ -80,10 +80,10 @@
 #include <clap/plugin.h>
 #include <clap/process.h>
 
-#include "abi_guard.h"
-#include "hosted_stage.h"
-#include "omx_clap_midi.h"
-#include "omx_msgring.h"
+#include <omx-clap/abi_guard.h>
+#include <omx-clap/hosted_stage.h>
+#include <omx-clap/midi.h>
+#include <omx-clap/msgring.h>
 
 
 /*

@@ -10,7 +10,7 @@ set -u
 gate=${1:?usage: sabotage.sh <omx-rt-gate> <cc>}; cc=${2:?usage: sabotage.sh <omx-rt-gate> <cc>}
 here=$(cd "$(dirname "$0")" && pwd)
 path=$(command -v "$gate") || { echo "FAIL no $gate"; exit 1; }
-src=$(cd "$(dirname "$path")/../share/omxdsp/rt-gate/tables" 2>/dev/null && pwd) \
+src=$(cd "$(dirname "$path")/../share/omx-dsp/rt-gate/tables" 2>/dev/null && pwd) \
   || { echo "FAIL no tables beside $path"; exit 1; }
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT

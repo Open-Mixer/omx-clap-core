@@ -146,7 +146,7 @@ def check(root):
     bad += grep(root, wf, r"abi\.yml|abi-check|test-abi-|\.so\.1\.abi|^  abi:|needs:.*\babi\b", "row 2 workflow ABI gate")
     bad += grep(root, ["packaging/omx-clap-host.spec", "debian/libomx-clap-dev.install"], r"\.abi\b", "row 2 installed baseline")
     # 7: the meters declaration is ours alone
-    bad += grep(root, ["src/clap_meters.h"], r"__has_include|OMX_CLAP_METERS_FROM_SDK", "row 7 either/or SDK branch")
+    bad += grep(root, ["include/omx-clap/meters.h"], r"__has_include|OMX_CLAP_METERS_FROM_SDK", "row 7 either/or SDK branch")
     # 8: no Breaks/Replaces/Conflicts/Obsoletes but a rename's, as packaging/renamed.txt declares it
     bad += relations(root)
     bad += grep(root, wf, r"\^ (Breaks|Replaces):|^\s*moved:", "row 8 CI grep or langpacks moved")
@@ -159,7 +159,7 @@ def check(root):
 
 def self_test():
     cases = [
-        ("src/clap_host.h", "#define OMX_CLAP_CORE_ABI_OLDEST 18u\n"),
+        ("include/omx-clap/host.h", "#define OMX_CLAP_CORE_ABI_OLDEST 18u\n"),
         ("src/clap_host.c", "void omx_clap_host_config_default_sized(void);\n"),
         ("abi/libomx-clap.so.1.abi", "x\n"),
         ("tests/abi-check.sh", "x\n"),
@@ -167,7 +167,7 @@ def self_test():
         ("Makefile", "abi-check: abi-stage\n"),
         (".github/workflows/ci.yml", "    needs: [abi]\n"),
         ("packaging/omx-clap-host.spec", "%{_datadir}/omx-clap/libomx-clap.so.*.abi\n"),
-        ("src/clap_meters.h", "#if __has_include(<clap/ext/draft/meters.h>)\n"),
+        ("include/omx-clap/meters.h", "#if __has_include(<clap/ext/draft/meters.h>)\n"),
         ("debian/control", "Breaks: foo (<< 1~)\n"),
         ("packaging/omx-clap-host.spec", "Conflicts: foo < 1\n"),
         ("packaging/omx-clap-host.spec", "Obsoletes: foo < 1\n"),

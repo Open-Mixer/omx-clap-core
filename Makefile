@@ -20,7 +20,7 @@ CORE_VERSION = $(VERSION)
 CORE_SO = lib$(CORE).so
 CORE_SONAME = $(CORE_SO).$(CORE_MAJOR)
 CORE_FILE = $(CORE_SO).$(CORE_VERSION)
-CORE_HEADERS = src/clap_host.h src/clap_host_extensions.h src/omx_msgring.h src/clap_stage.h src/hosted_stage.h src/clap_host_limits.h src/omx_clap_vocabulary.h src/hosted_stage_limits.h src/omx_clap_ext.h src/omx_param_units.h src/omx_param_unit_ids.h src/omx_param_scales.h src/clap_meters.h src/omx_clap_raw.h src/omx_clap_midi.h src/clap_chain.h src/abi_guard.h
+CORE_HEADERS = include/omx-clap/host.h include/omx-clap/host_extensions.h include/omx-clap/msgring.h include/omx-clap/stage.h include/omx-clap/hosted_stage.h include/omx-clap/host_limits.h include/omx-clap/vocabulary.h include/omx-clap/hosted_stage_limits.h include/omx-clap/ext.h include/omx-clap/param_units.h include/omx-clap/param_unit_ids.h include/omx-clap/param_scales.h include/omx-clap/meters.h include/omx-clap/raw.h include/omx-clap/midi.h include/omx-clap/chain.h include/omx-clap/abi_guard.h
 CORE_MAP = src/omx-clap.map
 # the hosting items as TypeScript modules, installed for a TypeScript build to import: the stage's numbers (data/hosting.json's
 # render word), the idle and window codes (the hosting domain's x-render) and the vocabulary
@@ -32,7 +32,7 @@ SPEC = packaging/omx-clap-host.spec
 
 PKG_CONFIG ?= pkg-config
 
-# the protocol library, its headers and its verb declarations (<plugin-hostd/plugin_hostd_protocol_host_verbs.h>):
+# the protocol library, its headers and its verb declarations (<plugin-hostd-protocol/host_verbs.h>):
 # pkg-config when plugin-hostd-protocol-devel is installed, a plugin-hostd-protocol checkout otherwise
 ifeq ($(shell $(PKG_CONFIG) --exists plugin-hostd-protocol && echo true), true)
 PROTOCOL_CFLAGS = $(shell $(PKG_CONFIG) --cflags plugin-hostd-protocol)
@@ -107,14 +107,14 @@ endef
 # the -ffp-contract=off the kernels are built with), an omx-dsp and an omx-contract checkout otherwise
 OMX_DSP_DIR ?= ../omx-dsp
 OMX_CONTRACT_DIR ?= ../omx-contract
-ifeq ($(shell $(PKG_CONFIG) --exists omxdsp && echo true), true)
-DSP_CFLAGS = $(shell $(PKG_CONFIG) --cflags omxdsp)
+ifeq ($(shell $(PKG_CONFIG) --exists omx-dsp && echo true), true)
+DSP_CFLAGS = $(shell $(PKG_CONFIG) --cflags omx-dsp)
 else
 DSP_CFLAGS = -ffp-contract=off -I$(OMX_DSP_DIR)/include -I$(OMX_CONTRACT_DIR)/include
 endif
 
 # default compiler and linker flags; everything is hidden by default, the core's export list is its version script
-CFLAGS += -O3 -g -Wall -Wextra -std=gnu99 -fPIC -fvisibility=hidden -D_GNU_SOURCE -pthread -MMD -MP
+CFLAGS += -Iinclude -O3 -g -Wall -Wextra -std=gnu99 -fPIC -fvisibility=hidden -D_GNU_SOURCE -pthread -MMD -MP
 CFLAGS += -Werror=implicit-function-declaration -Werror=return-type
 CFLAGS += $(DSP_CFLAGS)
 CFLAGS += -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u
@@ -160,8 +160,8 @@ CORE_OBJ = $(CORE_SRC:.c=.o) src/abi_guard.o
 SCAN_SRC = src/scan.c src/scan_fields.c src/scan_panel.c src/scan_layout.c src/lv2_locate.c
 SCAN_OBJ = $(SCAN_SRC:.c=.o)
 # the scanner reads the scan domain's words at start-up through libomx-domain (omx-contract's C loader, docs/consumer-move.md)
-DOMAIN_CFLAGS = $(shell $(PKG_CONFIG) --cflags libomx-domain)
-DOMAIN_LIBS = $(shell $(PKG_CONFIG) --libs libomx-domain)
+DOMAIN_CFLAGS = $(shell $(PKG_CONFIG) --cflags omx-contract-domain)
+DOMAIN_LIBS = $(shell $(PKG_CONFIG) --libs omx-contract-domain)
 src/scan_fields.o: CPPFLAGS += $(DOMAIN_CFLAGS)
 
 # the LV2 adapter, libomx-clap-lv2.a: lv2/core is the LV2 host with no CLAP in it, lv2/clap the shim that presents one LV2
@@ -170,7 +170,7 @@ src/scan_fields.o: CPPFLAGS += $(DOMAIN_CFLAGS)
 LV2_LIB = libomx-clap-lv2.a
 LV2_VERSION = $(VERSION)
 LV2_CORE_LIB = build/lv2/liblv2core.a
-LV2_HEADERS = lv2/clap/omx_clap_lv2.h lv2/core/omx_lv2_features.h src/abi_guard.h
+LV2_HEADERS = include/omx-clap/lv2.h include/omx-clap/lv2_features.h
 LV2_CFLAGS ?= $(shell $(PKG_CONFIG) --cflags lv2 lilv-0 2>/dev/null)
 LV2_CORE_SRC = lv2/core/lv2_world.c lv2/core/lv2_features.c lv2/core/lv2_instance.c lv2/core/lv2_rtmempool.c
 LV2_CORE_OBJ = $(LV2_CORE_SRC:.c=.o) lv2/core/abi_guard.o
@@ -209,8 +209,8 @@ $(SCAN_PROG): $(SCAN_OBJ) $(LV2_LIB) $(CORE_SO)
 .PHONY: preset-census
 preset-census: tools/preset-census
 
-tools/preset-census: tools/preset-census.c src/clap_host.h $(CORE_SO)
-	$(CC) -Isrc $(INCS) $(CFLAGS) $< $(CORE_LINK_TEST) $(LDFLAGS) -ldl -lpthread -lm -o $@
+tools/preset-census: tools/preset-census.c include/omx-clap/host.h $(CORE_SO)
+	$(CC) -Iinclude -Isrc $(INCS) $(CFLAGS) $< $(CORE_LINK_TEST) $(LDFLAGS) -ldl -lpthread -lm -o $@
 
 # meta-rule to generate the object files
 # the objects that embed the version: a move of VERSION rebuilds them, or the library keeps answering the old number
@@ -229,7 +229,7 @@ lv2/core/abi_guard.o: src/abi_guard.S
 
 # the scanner's field dump reads an LV2 plugin through the adapter's world: lv2/core's header and the LV2 headers it names
 src/scan_fields.o: src/scan_fields.c
-	$(CC) -Isrc -Ilv2/core $(LV2_CFLAGS) $(INCS) $(CFLAGS) -c -o $@ $<
+	$(CC) -Iinclude -Isrc -Ilv2/core $(LV2_CFLAGS) $(INCS) $(CFLAGS) -c -o $@ $<
 
 # the host adds an LV2 plugin through the adapter: its header, and the LV2 headers that names
 src/effects.o: src/effects.c
@@ -257,10 +257,10 @@ $(NOX11_PROG): $(filter-out src/window.o,$(OBJ)) build/nox11/window.o $(LV2_LIB)
 # lv2/core names no CLAP header: its include path holds no CLAP directory
 # the adapter calls its plugins through its own copy of the guard (src/abi_guard.S), named apart by OMX_ABI_LV2
 lv2/core/%.o: lv2/core/%.c
-	$(CC) -Isrc -Ilv2/core -DOMX_ABI_LV2 $(LV2_CFLAGS) $(CFLAGS) -c -o $@ $<
+	$(CC) -Iinclude -Isrc -Ilv2/core -DOMX_ABI_LV2 $(LV2_CFLAGS) $(CFLAGS) -c -o $@ $<
 
 lv2/clap/%.o: lv2/clap/%.c
-	$(CC) -Isrc -Ilv2/core -Ilv2/clap -DOMX_ABI_LV2 $(LV2_CFLAGS) $(CLAP_CFLAGS) $(CFLAGS) -c -o $@ $<
+	$(CC) -Iinclude -Isrc -Ilv2/core -Ilv2/clap -DOMX_ABI_LV2 $(LV2_CFLAGS) $(CLAP_CFLAGS) $(CFLAGS) -c -o $@ $<
 
 $(LV2_CORE_LIB): $(LV2_CORE_OBJ)
 	@mkdir -p build/lv2
@@ -290,11 +290,11 @@ TEST_FIXTURES = tests/fake.clap tests/fake_compressor.clap tests/fault-14.clap t
 
 # the library, its headers, the pkg-config file and the export list: what a program that hosts CLAP plugins builds against
 install-lib: $(CORE_SO) install-pc
-	install -d $(DESTDIR)$(INCLUDEDIR)/omx-clap-host $(DESTDIR)$(DATADIR)/$(CORE)/ts
+	install -d $(DESTDIR)$(INCLUDEDIR)/omx-clap $(DESTDIR)$(DATADIR)/$(CORE)/ts
 	install -m 755 $(CORE_FILE) $(DESTDIR)$(LIBDIR)/
 	ln -sf $(CORE_FILE) $(DESTDIR)$(LIBDIR)/$(CORE_SONAME)
 	ln -sf $(CORE_SONAME) $(DESTDIR)$(LIBDIR)/$(CORE_SO)
-	install -m 644 $(CORE_HEADERS) $(DESTDIR)$(INCLUDEDIR)/omx-clap-host/
+	install -m 644 $(CORE_HEADERS) $(DESTDIR)$(INCLUDEDIR)/omx-clap/
 	install -m 644 $(CORE_MAP) $(DESTDIR)$(DATADIR)/$(CORE)/
 	install -m 644 $(CORE_TS) $(DESTDIR)$(DATADIR)/$(CORE)/ts/
 
@@ -321,9 +321,9 @@ test-fixtures-install:
 # the LV2 adapter: the archive, its one header and its pkg-config file, what a program that hosts LV2 plugins as CLAP
 # plugins builds against; lilv is the program's to have at run time (the adapter dlopens liblilv-0.so.0)
 install-lv2: $(LV2_LIB)
-	install -d $(DESTDIR)$(LIBDIR)/pkgconfig $(DESTDIR)$(INCLUDEDIR)/omx-clap-lv2
+	install -d $(DESTDIR)$(LIBDIR)/pkgconfig $(DESTDIR)$(INCLUDEDIR)/omx-clap
 	install -m 644 $(LV2_LIB) $(DESTDIR)$(LIBDIR)/
-	install -m 644 $(LV2_HEADERS) $(DESTDIR)$(INCLUDEDIR)/omx-clap-lv2/
+	install -m 644 $(LV2_HEADERS) $(DESTDIR)$(INCLUDEDIR)/omx-clap/
 	sed -e 's,@PREFIX@,$(PREFIX),' -e 's,@LIBDIR@,$(LIBDIR),' -e 's,@INCLUDEDIR@,$(INCLUDEDIR),' \
 	    -e 's,@VERSION@,$(LV2_VERSION),' omx-clap-lv2.pc.in > $(DESTDIR)$(LIBDIR)/pkgconfig/omx-clap-lv2.pc
 	chmod 644 $(DESTDIR)$(LIBDIR)/pkgconfig/omx-clap-lv2.pc
@@ -450,7 +450,7 @@ test-contract:
 	$(MAKE) --no-print-directory install-contract DESTDIR= DATADIR=$(abspath build/contract/share) CONTRACTDIR=$(abspath build/contract/dir) INSTALL_CONTRACT_DIR=$(OMX_CONTRACT_SCRIPT)
 	OMX_CONTRACT_SCRIPT=$(OMX_CONTRACT_SCRIPT) sh tests/domain-scan-check.sh $(OMX_CONTRACT_DIR)
 	sh tests/domain-packaging-check.sh
-	$(CC) $(shell $(PKG_CONFIG) --cflags libomx-domain) tests/domain_installed_test.c -o build/contract/domain_installed_test $(shell $(PKG_CONFIG) --libs libomx-domain)
+	$(CC) $(shell $(PKG_CONFIG) --cflags omx-contract-domain) tests/domain_installed_test.c -o build/contract/domain_installed_test $(shell $(PKG_CONFIG) --libs omx-contract-domain)
 	build/contract/domain_installed_test $(abspath build/contract/dir)
 	OMX_CONTRACT_SCRIPT=$(OMX_CONTRACT_SCRIPT) sh tests/contract-dir-check.sh $(OMX_CONTRACT_DIR) build/contract/dir $(VERSION)
 	# one home per word: a hosting code put back into data/ is refused by name
@@ -644,7 +644,7 @@ test-scan-fake: $(SCAN_PROG) tests/clap_scan_test tests/fake.clap tests/crash.cl
 # carries AddressSanitizer's instrumentation: a directory of real .clap files listed, then everything main() built
 # (roots, files, failures, seen) must be off the heap again. Needs libasan; CI runs it, the package builds do not
 tests/clap_scan_asan: src/scan.c src/scan_fields.c src/scan_panel.c src/scan_layout.c src/lv2_locate.c src/layout_pin.h $(CORE_SRC) $(CORE_HEADERS) $(LV2_LIB) src/abi_guard.S $(PROTOCOL_LIB)
-	$(CC) -Isrc -Ilv2/core $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) $(PROTOCOL_CFLAGS) $(DOMAIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror -fno-omit-frame-pointer \
+	$(CC) -Iinclude -Isrc -Ilv2/core $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) $(PROTOCOL_CFLAGS) $(DOMAIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror -fno-omit-frame-pointer \
 	    -fsanitize=address,undefined -fno-sanitize-recover=all -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u \
 	    -o $@ src/scan.c src/scan_fields.c src/scan_panel.c src/scan_layout.c src/lv2_locate.c $(CORE_SRC) $(LV2_LIB) $(CRYPTO_LIBS) src/abi_guard.S $(PROTOCOL_LIBS) $(DOMAIN_LIBS) -ldl -lpthread -lm
 
@@ -732,11 +732,11 @@ test-fake: test-hosted-clamp test-codes test-scan-json tests/clap_state_busy_tes
 	./tests/idle_hold_test $(abspath tests/fake.clap)
 	./tests/clap_host_test - $(abspath tests/fake.clap) $(abspath tests/fake_synth.clap) $(abspath tests/fake_mover.clap) $(abspath tests/fault-17.clap)
 
-# every hosting code src/ and lv2/ write is an OMX_HOSTING_ macro of src/omx_clap_vocabulary.h, the render of
+# every hosting code src/ and lv2/ write is an OMX_HOSTING_ macro of include/omx-clap/vocabulary.h, the render of
 # data/hosting/: no hand-typed "hosting." literal, no name that header lacks (tests/hosting-codes-check.sh, with its sabotage arms); and
 # every verb omx-clap-host answers (plugin-hostd-protocol's PLUGIN_HOSTD_PROTOCOL_SHARED_VERBS and
 # PLUGIN_HOSTD_PROTOCOL_CLAP_HOST_VERBS, read from its domain in PROTOCOL_DOMAINS) is an OMX_VERB_ macro of
-# <plugin-hostd/plugin_hostd_protocol_host_verbs.h>, no source defines a reply number (tests/host-verbs-check.sh, with its
+# <plugin-hostd-protocol/host_verbs.h>, no source defines a reply number (tests/host-verbs-check.sh, with its
 # sabotage arms); and every reply this package owns typed in OMX_CLAP_REPLIES, word for word its verb's x-reply, and every
 # reply written by the fields its home declares, OMX_CLAP_REPLIES or the protocol table's reply_forms (every verb
 # protocol_add_command registers under src/ whose table form has fields) (tests/host-replies-check.py, with its sabotage
@@ -779,8 +779,8 @@ test-untrusted-asan: tests/clap_untrusted_asan
 test-host-transport: tests/host_transport_test
 	./tests/host_transport_test
 
-tests/host_transport_test: tests/host_transport_test.c src/host_transport.h src/clap_stage.h tests/test_util.h
-	$(CC) -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -o $@ $< -lm
+tests/host_transport_test: tests/host_transport_test.c src/host_transport.h include/omx-clap/stage.h tests/test_util.h
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -o $@ $< -lm
 
 # the worker message ring of the shared host-services layer, single- and two-threaded
 test-msgring: tests/msgring_test
@@ -798,7 +798,7 @@ test-transport: tests/transport_seqlock_test
 # omx_clap_host_open_timed after its timeout (tests/open_timed_test.c), under ThreadSanitizer: the caller's strings freed
 # and the list of binaries changed on its thread while the abandoned open runs on; the orphan it makes closed
 tests/open_timed_tsan: tests/open_timed_test.c tests/test_util.h $(CORE_SRC) $(CORE_HEADERS)
-	$(CC) -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
 	    -Wno-tsan -fsanitize=thread -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o $@ $< $(CORE_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 
 .PHONY: test-open-timed
@@ -807,7 +807,7 @@ test-open-timed: tests/open_timed_tsan tests/fake.clap
 
 # the instance's active flag, written by the control thread and read by threads that hold no lock, under ThreadSanitizer
 tests/active_race_tsan: tests/active_race_test.c $(CORE_SRC) $(CORE_HEADERS)
-	$(CC) -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
 	    -Wno-tsan -fsanitize=thread -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o $@ $< $(CORE_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 
 # the LV2 adapter's own restart bookkeeping (lv2/clap/lv2_clap.c: latency_active, latency_pending,
@@ -817,7 +817,7 @@ tests/active_race_tsan: tests/active_race_test.c $(CORE_SRC) $(CORE_HEADERS)
 # static library test-chain-host-tsan links (never built under ThreadSanitizer)
 # org.openmixer.properties/1 through this host and the LV2 adapter, the stage 3 oracle (lv2-as-clap-adapter spec §10.3, #15)
 tests/clap_properties_test: tests/clap_properties_test.c $(CORE_SRC) $(CORE_HEADERS) $(LV2_CORE_SRC) $(LV2_CLAP_SRC) $(LV2_HEADERS)
-	$(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
+	$(CC) -Iinclude -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
 	    -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o $@ $< $(CORE_SRC) $(LV2_CORE_SRC) $(LV2_CLAP_SRC) \
 	    $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 
@@ -830,7 +830,7 @@ test-properties: tests/clap_properties_test build/lv2/omx-property-fixture.lv2/o
 # path stored without state:mapPath, the fixture's save not using it (the path is lost across a save, the fresh instance
 # plays at 0 dB). lilv adds its own mapPath to the features of every save and restore, so a host cannot withhold it: the
 # sabotage is the plugin's use of it, which is what the state arm rests on.
-PROPS_SAB_CC = $(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE \
+PROPS_SAB_CC = $(CC) -Iinclude -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE \
 	-pthread -Wall -Wextra -Werror -Wno-unused-parameter -Wno-unused-variable -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u
 .PHONY: test-properties-sabotage
 test-properties-sabotage: tests/clap_properties_test.c tests/clap_properties_test $(CORE_SRC) $(CORE_HEADERS) $(LV2_CORE_SRC) $(LV2_CLAP_SRC) $(LV2_HEADERS) build/lv2/omx-property-fixture.lv2/omx-property-fixture.so
@@ -858,7 +858,7 @@ test-properties-sabotage: tests/clap_properties_test.c tests/clap_properties_tes
 	@echo "properties sabotage: the dropped set, the silent registry and the path kept without mapPath each red"
 
 tests/lv2_restart_race_tsan: tests/lv2_restart_race_test.c $(CORE_SRC) $(CORE_HEADERS) $(LV2_CORE_SRC) $(LV2_CLAP_SRC) $(LV2_HEADERS)
-	$(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
+	$(CC) -Iinclude -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
 	    -Wno-tsan -fsanitize=thread -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o $@ $< $(CORE_SRC) $(LV2_CORE_SRC) $(LV2_CLAP_SRC) \
 	    $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 
@@ -869,23 +869,23 @@ test-transport-tsan: tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/ac
 	TSAN_OPTIONS=halt_on_error=1 ./tests/lv2_restart_race_tsan $(abspath build/lv2)
 
 tests/cycle_gate_tsan: tests/cycle_gate_test.c src/cycle_gate.h $(CORE_SRC) $(CORE_HEADERS)
-	$(CC) -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
 	    -Wno-tsan -fsanitize=thread -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o $@ $< $(CORE_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 
 # the chain's test under ThreadSanitizer, the core built into it: its cycles on a thread of their own read the plan the
 # control thread publishes, and build into the other
-tests/clap_chain_tsan: tests/clap_chain_test.c src/clap_chain.h tests/test_util.h $(CORE_SRC) $(CORE_HEADERS)
-	$(CC) -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
+tests/clap_chain_tsan: tests/clap_chain_test.c include/omx-clap/chain.h tests/test_util.h $(CORE_SRC) $(CORE_HEADERS)
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
 	    -Wno-tsan -fsanitize=thread -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o $@ $< $(CORE_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 
 test-chain-tsan: tests/clap_chain_tsan tests/fake.clap tests/fake_compressor.clap
 	TSAN_OPTIONS=halt_on_error=1 ./tests/clap_chain_tsan $(abspath tests/fake.clap) $(abspath tests/fake_compressor.clap)
 
-tests/transport_seqlock_test: tests/transport_seqlock_test.c src/clap_stage.h src/hosted_stage.h
-	$(CC) -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -DOMX_TEST_WITNESS $(WRAP_ALLOC) -pthread -o $@ $< -lm
+tests/transport_seqlock_test: tests/transport_seqlock_test.c include/omx-clap/stage.h include/omx-clap/hosted_stage.h
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -DOMX_TEST_WITNESS $(WRAP_ALLOC) -pthread -o $@ $< -lm
 
-tests/transport_seqlock_tsan: tests/transport_seqlock_test.c src/clap_stage.h src/hosted_stage.h
-	$(CC) -Isrc $(CLAP_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -Wall -Wextra -Werror -fsanitize=thread -pthread -o $@ $< -lm
+tests/transport_seqlock_tsan: tests/transport_seqlock_test.c include/omx-clap/stage.h include/omx-clap/hosted_stage.h
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -Wall -Wextra -Werror -fsanitize=thread -pthread -o $@ $< -lm
 
 # the sabotage of the cycle gate: a gate whose enter always answers open must let a cycle race the deactivate, which
 # ThreadSanitizer reports (needs libtsan; CI runs it beside test-transport-tsan)
@@ -893,7 +893,7 @@ test-cycle-gate-sabotage: tests/cycle_gate_test.c src/cycle_gate.h $(CORE_SRC) $
 	mkdir -p build/cycle-gate-sabotage
 	sed -e 's|    return atomic_load(&g->closed) == 0u;|    return 1;|' src/cycle_gate.h > build/cycle-gate-sabotage/cycle_gate.h
 	! cmp -s src/cycle_gate.h build/cycle-gate-sabotage/cycle_gate.h
-	$(CC) -Ibuild/cycle-gate-sabotage -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall \
+	$(CC) -Ibuild/cycle-gate-sabotage -Iinclude -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall \
 	    -Wextra -Werror -Wno-tsan -fsanitize=thread -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u \
 	    -o build/cycle-gate-sabotage/test $< $(CORE_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 	! TSAN_OPTIONS=halt_on_error=1 ./build/cycle-gate-sabotage/test $(abspath tests/fake.clap) > build/cycle-gate-sabotage/log 2>&1
@@ -901,11 +901,11 @@ test-cycle-gate-sabotage: tests/cycle_gate_test.c src/cycle_gate.h $(CORE_SRC) $
 
 # the sabotage of test-transport: the read without its sequence re-check must let torn records through. Its expected
 # FAIL line goes to build/transport-sabotage/log, so the log of a green make test holds no FAIL line of it (#228)
-test-transport-sabotage: tests/transport_seqlock_test.c src/clap_stage.h src/hosted_stage.h
+test-transport-sabotage: tests/transport_seqlock_test.c include/omx-clap/stage.h include/omx-clap/hosted_stage.h
 	mkdir -p build/transport-sabotage
-	sed -e '/if (atomic_load_explicit(&src->seq, memory_order_relaxed) != s1)/{N;d;}' src/clap_stage.h > build/transport-sabotage/clap_stage.h
+	sed -e '/if (atomic_load_explicit(&src->seq, memory_order_relaxed) != s1)/{N;d;}' include/omx-clap/stage.h > build/transport-sabotage/clap_stage.h
 	! grep -q 'memory_order_relaxed) != s1' build/transport-sabotage/clap_stage.h
-	$(CC) -Ibuild/transport-sabotage -Isrc $(CLAP_CFLAGS) $(CFLAGS) -pthread -o build/transport-sabotage/test $< -lm
+	$(CC) -Ibuild/transport-sabotage -Iinclude -Isrc $(CLAP_CFLAGS) $(CFLAGS) -pthread -o build/transport-sabotage/test $< -lm
 	! ./build/transport-sabotage/test > build/transport-sabotage/log 2>&1
 	grep -Eq '^FAIL no reader saw a record whose fields come from two publishes \([1-9][0-9]* torn\)' build/transport-sabotage/log
 	@echo "ok   sabotage caught: the read without its sequence re-check lets torn records through ($$(grep -Eo '[0-9]+ torn' build/transport-sabotage/log)); its FAIL line is kept in build/transport-sabotage/log"
@@ -933,7 +933,7 @@ test-resource-hints-sabotage:
 test-raw: tests/clap_raw_test tests/fake.clap tests/fault-2.clap
 	./tests/clap_raw_test $(abspath tests/fake.clap) $(abspath tests/fault-2.clap)
 
-tests/clap_raw_test: tests/clap_raw_test.c src/omx_clap_raw.h tests/test_util.h
+tests/clap_raw_test: tests/clap_raw_test.c include/omx-clap/raw.h tests/test_util.h
 	$(CC) $(CLAP_CFLAGS) $(CFLAGS) -Werror -o $@ $< -ldl
 
 # which bundles on an LV2 path the host opens for a URI: the manifest's spellings of it, the walk's order and stop
@@ -941,9 +941,9 @@ test-lv2-locate: tests/lv2_locate_test tests/param_contract_test
 	./tests/lv2_locate_test
 
 tests/lv2_locate_test: tests/lv2_locate_test.c src/lv2_locate.c src/lv2_locate.h tests/test_util.h
-	$(CC) -Isrc $(CFLAGS) -Werror -o $@ tests/lv2_locate_test.c src/lv2_locate.c -lm
+	$(CC) -Iinclude -Isrc $(CFLAGS) -Werror -o $@ tests/lv2_locate_test.c src/lv2_locate.c -lm
 
-# org.openmixer.panel-description/1 as src/omx_clap_ext.h declares it: omx-clap owns the layout, so
+# org.openmixer.panel-description/1 as include/omx-clap/ext.h declares it: omx-clap owns the layout, so
 # tests/panel_abi_test.c pins the size and every member's offset itself. omx-plugins holds its copy to this tree's
 # installed header (its make panel-abi); nothing here reads omx-plugins
 # (the display kinds are a number here: omx-panel's panel domain owns their words and codes)
@@ -951,10 +951,10 @@ tests/lv2_locate_test: tests/lv2_locate_test.c src/lv2_locate.c src/lv2_locate.h
 test-panel-abi: tests/panel_abi_test
 	./tests/panel_abi_test
 
-tests/panel_abi_test: tests/panel_abi_test.c src/omx_clap_ext.h
-	$(CC) -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -o $@ $<
+tests/panel_abi_test: tests/panel_abi_test.c include/omx-clap/ext.h
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -o $@ $<
 
-# the panel words are omx-panel's (omxdomain/panel_codes.h, omx-panel-contract): the scan's word and enumerator lookups,
+# the panel words are omx-panel's (omx-panel/codes.h, omx-panel-contract): the scan's word and enumerator lookups,
 # called, give the golden of tests/scan_panel_words_test.c. The sabotage arm builds the same test against a header of a
 # temporary panel domain that lacks the word `knob`: it builds and the golden must be red (a code the header does not
 # carry is named by nothing)
@@ -962,18 +962,18 @@ PANEL_CODES_INCLUDE ?=
 .PHONY: test-panel-words
 test-panel-words: tests/scan_panel_words_test
 	./tests/scan_panel_words_test
-	@d=$$(mktemp -d) && mkdir -p $$d/omxdomain && grep -v 'KNOB' $$(echo '#include <omxdomain/panel_codes.h>' | $(CC) -E -x c $(PANEL_CODES_INCLUDE) - | sed -n 's/^# [0-9]* "\(.*panel_codes.h\)".*/\1/p' | head -1) > $$d/omxdomain/panel_codes.h \
-	  && $(CC) -I$$d -Isrc $(CLAP_CFLAGS) $(CFLAGS) -o $$d/t tests/scan_panel_words_test.c src/scan_panel.c src/abi_guard.S 2>/dev/null \
+	@d=$$(mktemp -d) && mkdir -p $$d/omx-panel && grep -v 'KNOB' $$(echo '#include <omx-panel/codes.h>' | $(CC) -E -x c $(PANEL_CODES_INCLUDE) - | sed -n 's/^# [0-9]* "\(.*panel_codes.h\)".*/\1/p' | head -1) > $$d/omx-panel/codes.h \
+	  && $(CC) -I$$d -Iinclude -Isrc $(CLAP_CFLAGS) $(CFLAGS) -o $$d/t tests/scan_panel_words_test.c src/scan_panel.c src/abi_guard.S 2>/dev/null \
 	  && if $$d/t >/dev/null 2>&1; then echo "FAIL sabotage: the golden passed over a panel header without knob"; rm -rf $$d; exit 1; else echo "ok   sabotage: the golden is red over a panel header without knob"; rm -rf $$d; fi
 
-tests/scan_panel_words_test: tests/scan_panel_words_test.c src/scan_panel.c src/scan_panel.h src/omx_clap_ext.h src/abi_guard.S
-	$(CC) -Isrc $(PANEL_CODES_INCLUDE) $(CLAP_CFLAGS) $(CFLAGS) -Werror -o $@ tests/scan_panel_words_test.c src/scan_panel.c src/abi_guard.S
+tests/scan_panel_words_test: tests/scan_panel_words_test.c src/scan_panel.c src/scan_panel.h include/omx-clap/ext.h src/abi_guard.S
+	$(CC) -Iinclude -Isrc $(PANEL_CODES_INCLUDE) $(CLAP_CFLAGS) $(CFLAGS) -Werror -o $@ tests/scan_panel_words_test.c src/scan_panel.c src/abi_guard.S
 
 # the parameter contract's SHA-256, canonical fingerprint and shortest decimals against answers computed elsewhere
 test-param-contract: tests/param_contract_test
 	./tests/param_contract_test
 
-tests/param_contract_test: tests/param_contract_test.c src/param_contract.h src/omx_clap_ext.h src/omx_param_unit_ids.h src/abi_guard.S
+tests/param_contract_test: tests/param_contract_test.c src/param_contract.h include/omx-clap/ext.h include/omx-clap/param_unit_ids.h src/abi_guard.S
 	$(CC) $(CLAP_CFLAGS) $(CRYPTO_CFLAGS) $(CFLAGS) -Werror -o $@ $< src/abi_guard.S $(CRYPTO_LIBS) -lm
 
 # the preset file of docs/presets.md on its own: JSON both ways, values exact, unknown members kept, base64, load keys
@@ -982,9 +982,9 @@ test-preset-file: tests/preset_file_test
 	./tests/preset_file_test
 
 tests/preset_file_test: tests/preset_file_test.c src/preset_file.c src/preset_file.h
-	$(CC) $(CFLAGS) $(PROTOCOL_CFLAGS) -Werror -Isrc -o $@ tests/preset_file_test.c src/preset_file.c -lm
+	$(CC) $(CFLAGS) $(PROTOCOL_CFLAGS) -Werror -Iinclude -Isrc -o $@ tests/preset_file_test.c src/preset_file.c -lm
 
-tests/msgring_test: tests/msgring_test.c src/omx_msgring.h src/hosted_stage_limits.h
+tests/msgring_test: tests/msgring_test.c include/omx-clap/msgring.h include/omx-clap/hosted_stage_limits.h
 	$(CC) $(CFLAGS) -Werror -pthread -o $@ $<
 
 # the live instances the control tick walks: tool ids ticked, adds and removals during a walk, ids reused; and the
@@ -994,7 +994,7 @@ test-live-list: tests/live_list_test
 	./tests/live_list_check.sh src/effects.c
 
 tests/live_list_test: tests/live_list_test.c src/live_list.h
-	$(CC) -Isrc $(CFLAGS) -Werror -o $@ $<
+	$(CC) -Iinclude -Isrc $(CFLAGS) -Werror -o $@ $<
 
 # the guards broken: a list that drops the tool ids, one that takes an id twice, a tick that walks the table
 test-live-list-sabotage: tests/live_list_test.c src/live_list.h tests/live_list_check.sh src/effects.c
@@ -1009,7 +1009,7 @@ test-live-list-sabotage: tests/live_list_test.c src/live_list.h tests/live_list_
 	    esac; \
 	    if [ $$arm = tools ] || [ $$arm = dup ]; then \
 	        ! cmp -s src/live_list.h build/live-list-sabotage/live_list.h || { echo "sabotage $$arm changed nothing"; exit 1; }; \
-	        $(CC) -Ibuild/live-list-sabotage -Isrc $(CFLAGS) -Werror -o build/live-list-sabotage/test $<; \
+	        $(CC) -Ibuild/live-list-sabotage -Iinclude -Isrc $(CFLAGS) -Werror -o build/live-list-sabotage/test $<; \
 	        if ./build/live-list-sabotage/test > build/live-list-sabotage/$$arm.log 2>&1; then echo "sabotage $$arm: test stayed green"; exit 1; fi; \
 	        grep -q '^FAIL' build/live-list-sabotage/$$arm.log || { echo "sabotage $$arm: no FAIL line"; exit 1; }; \
 	    else \
@@ -1030,7 +1030,7 @@ build:
 	mkdir -p $@
 
 tests/state_root_test: tests/state_root_test.c src/state_root.h
-	$(CC) -Isrc $(CFLAGS) -Werror -o $@ $<
+	$(CC) -Iinclude -Isrc $(CFLAGS) -Werror -o $@ $<
 
 # the guards broken: a pid check that calls everything dead, a chmod dropped, a prune turned no-op
 test-state-root-sabotage: tests/state_root_test.c src/state_root.h
@@ -1043,7 +1043,7 @@ test-state-root-sabotage: tests/state_root_test.c src/state_root.h
 	    noprune) sed -i -e 's@nftw(path, state_root_remove_one, 16, FTW_DEPTH | FTW_PHYS);@(void)path;@' build/state-root-sabotage/state_root.h ;; \
 	    esac; \
 	    ! cmp -s src/state_root.h build/state-root-sabotage/state_root.h || { echo "sabotage $$arm changed nothing"; exit 1; }; \
-	    $(CC) -Ibuild/state-root-sabotage -Isrc $(CFLAGS) -Werror -o build/state-root-sabotage/test $<; \
+	    $(CC) -Ibuild/state-root-sabotage -Iinclude -Isrc $(CFLAGS) -Werror -o build/state-root-sabotage/test $<; \
 	    if ./build/state-root-sabotage/test > build/state-root-sabotage/$$arm.log 2>&1; then echo "sabotage $$arm: test stayed green"; exit 1; fi; \
 	    grep -q '^FAIL' build/state-root-sabotage/$$arm.log || { echo "sabotage $$arm: no FAIL line"; exit 1; }; \
 	    echo "sabotage $$arm: red as it should"; \
@@ -1054,7 +1054,7 @@ test-xrun-report: tests/xrun_report_test
 	./tests/xrun_report_test
 
 tests/xrun_report_test: tests/xrun_report_test.c src/xrun_report.h
-	$(CC) -Isrc $(CFLAGS) -Werror -pthread -o $@ $<
+	$(CC) -Iinclude -Isrc $(CFLAGS) -Werror -pthread -o $@ $<
 
 # the sabotage of each guard: a report with no once-a-second limit, one that writes a count already written, one that
 # loses a count to a plain increment: each reds the test. The plain increment is a load, the test's rendezvous and a
@@ -1080,17 +1080,17 @@ test-xrun-report-sabotage: tests/xrun_report_test.c src/xrun_report.h
 # plugin's request_show before it has a window answers false and makes none (#230); an embedded window's plugin is given
 # its output's scale again on the tick after a display says it may have changed, only when it did, a floating one's
 # never (#229)
-WINDOW_TEST_CC = $(CC) -Isrc $(INCS) $(CFLAGS) -Werror
+WINDOW_TEST_CC = $(CC) -Iinclude -Isrc $(INCS) $(CFLAGS) -Werror
 
 test-window: tests/window_test
 	./tests/window_test
 
-tests/window_test: tests/window_test.c src/window.c src/window.h src/clap_host.h $(CORE_SO)
+tests/window_test: tests/window_test.c src/window.c src/window.h include/omx-clap/host.h $(CORE_SO)
 	$(WINDOW_TEST_CC) -o $@ $< $(CORE_LINK_TEST) -ldl -lpthread -lm
 
 # the sabotage of each, in a copy of src/window.c: request_show answering true with no window, the tick that never gives
 # the scale again, a floating window given one, an unchanged scale given again: each reds the test on its own line
-test-window-sabotage: tests/window_test.c src/window.c src/window.h src/clap_host.h $(CORE_SO)
+test-window-sabotage: tests/window_test.c src/window.c src/window.h include/omx-clap/host.h $(CORE_SO)
 	rm -rf build/window-sabotage
 	for arm in show rescale floating unchanged; do \
 	    dir=build/window-sabotage/$$arm; mkdir -p $$dir/src $$dir/tests; \
@@ -1118,12 +1118,12 @@ test-window-sabotage: tests/window_test.c src/window.c src/window.h src/clap_hos
 # connection ended, is read zero times
 EFFECTS_METER_LINK = src/lv2_locate.o src/preset_file.o src/window.o $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK) $(PROTOCOL_LIBS) \
     $(PIN_LIBS) $(LDFLAGS) $(LIBS) $(X11_LIBS)
-EFFECTS_METER_CC = $(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(INCS) $(CFLAGS) -Werror
+EFFECTS_METER_CC = $(CC) -Iinclude -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(INCS) $(CFLAGS) -Werror
 
 test-effects-meter: tests/effects_meter_test
 	./tests/effects_meter_test
 
-tests/effects_meter_test: tests/effects_meter_test.c src/effects.c src/effects.h src/meter_reader.h src/clap_host.h tests/test_util.h src/lv2_locate.o src/preset_file.o src/window.o $(LV2_LIB) $(CORE_SO) $(PROTOCOL_LIB)
+tests/effects_meter_test: tests/effects_meter_test.c src/effects.c src/effects.h src/meter_reader.h include/omx-clap/host.h tests/test_util.h src/lv2_locate.o src/preset_file.o src/window.o $(LV2_LIB) $(CORE_SO) $(PROTOCOL_LIB)
 	$(EFFECTS_METER_CC) -o $@ $< $(EFFECTS_METER_LINK)
 
 # the sabotage of each guard, in a copy of the sources: a reduction that is not stepped by elapsed time, a clip word that
@@ -1144,7 +1144,7 @@ test-effects-meter-sabotage: tests/effects_meter_test.c src/effects.c src/meter_
 	    tick) sed -i -e 's|#define METER_READ_INTERVAL_MS  (1000 / METER_READ_HZ)|#define METER_READ_INTERVAL_MS  (1000 / METER_READ_HZ + 1)|' $$dir/src/meter_reader.h ;; \
 	    esac; \
 	    if cmp -s src/meter_reader.h $$dir/src/meter_reader.h && cmp -s src/effects.c $$dir/src/effects.c; then echo "sabotage $$arm changed nothing"; exit 1; fi; \
-	    $(CC) -I$$dir/src -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(INCS) $(CFLAGS) -Werror -o $$dir/test $$dir/tests/effects_meter_test.c $(EFFECTS_METER_LINK) || exit 1; \
+	    $(CC) -I$$dir/src -Iinclude -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(INCS) $(CFLAGS) -Werror -o $$dir/test $$dir/tests/effects_meter_test.c $(EFFECTS_METER_LINK) || exit 1; \
 	    if ./$$dir/test > $$dir/out.log 2>&1; then echo "sabotage $$arm: test stayed green"; exit 1; fi; \
 	    grep -q '^FAIL' $$dir/out.log || { echo "sabotage $$arm: no FAIL line"; exit 1; }; \
 	    echo "sabotage $$arm: red as it should"; \
@@ -1163,13 +1163,13 @@ test-quiet-death: tests/quiet_death_test
 	./tests/quiet_death_test
 
 tests/quiet_death_test: tests/quiet_death_test.c src/quiet_death.h
-	$(CC) -Isrc $(CFLAGS) -Werror -o $@ $<
+	$(CC) -Iinclude -Isrc $(CFLAGS) -Werror -o $@ $<
 
 # --wrap sees no call that link-time optimisation has already resolved inside one unit: the wrapped tests build without it
 WRAP_ALLOC = -fno-lto -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free
 
-tests/clap_stage_test: tests/clap_stage_test.c src/clap_stage.h src/hosted_stage.h src/abi_guard.S
-	$(CC) -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror $(WRAP_ALLOC) -o $@ $< src/abi_guard.S -lm
+tests/clap_stage_test: tests/clap_stage_test.c include/omx-clap/stage.h include/omx-clap/hosted_stage.h src/abi_guard.S
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror $(WRAP_ALLOC) -o $@ $< src/abi_guard.S -lm
 
 tests/clap_core_test: tests/clap_core_test.c $(CORE_SO)
 	$(CC) $(CLAP_CFLAGS) $(CFLAGS) -Werror $(WRAP_ALLOC) -o $@ $< $(CORE_LINK_TEST) -lpthread -lm
@@ -1179,22 +1179,22 @@ tests/clap_untrusted_test: tests/clap_untrusted_test.c src/layout_pin.h $(CORE_S
 	$(CC) $(CLAP_CFLAGS) $(PIN_CFLAGS) $(CFLAGS) -Werror -fno-lto -fno-builtin-calloc -o $@ $< $(CORE_LINK_TEST) $(PIN_LIBS) -lpthread -lm
 
 tests/clap_untrusted_asan: tests/clap_untrusted_test.c $(CORE_SRC) $(CORE_HEADERS)
-	$(CC) -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror -fno-omit-frame-pointer \
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror -fno-omit-frame-pointer \
 	    -fsanitize=address,undefined -fno-sanitize-recover=all -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -DOMX_UNTRUSTED_ASAN -o $@ $< $(CORE_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 
 # the core compiled into the test, so it holds the unoffered table's flag where it lives: the library exports nothing for it
 tests/clap_unoffered_test: tests/clap_unoffered_test.c $(CORE_SRC) $(CORE_HEADERS) src/abi_guard.S
-	$(CC) -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
 	    -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o $@ $< $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 
 tests/clap_state_busy_test: tests/clap_state_busy_test.c $(CORE_SRC) $(CORE_HEADERS) src/abi_guard.S
-	$(CC) -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
 	    -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o $@ $< $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 
 tests/clap_host_test: tests/clap_host_test.c $(CORE_SO)
 	$(CC) $(INCS) $(CFLAGS) -Werror -o $@ $< $(CORE_LINK_TEST) $(PIN_LIBS) -lpthread -lm
 
-tests/clap_chain_test: tests/clap_chain_test.c src/clap_chain.h tests/test_util.h $(CORE_SO)
+tests/clap_chain_test: tests/clap_chain_test.c include/omx-clap/chain.h tests/test_util.h $(CORE_SO)
 	$(CC) $(INCS) $(CFLAGS) -Werror -o $@ $< $(CORE_LINK_TEST) -lpthread -lm
 
 tests/idle_hold_test: tests/idle_hold_test.c $(CORE_SO)
@@ -1228,7 +1228,7 @@ test-thread-pool: tests/thread_pool_test tests/fake_pool.clap
 #   test-rt-gate             the core's and the adapter's real-time units, the units that hold no root joined by graph
 OMX_RT_GATE ?= omx-rt-gate
 RT_GATE_GRAPHS = build/rt-gate/graphs
-RT_GATE_FLAGS = -std=gnu99 -D_GNU_SOURCE -pthread -fPIC -fvisibility=hidden -Isrc -Ilv2/core -Ilv2/clap $(DSP_CFLAGS) \
+RT_GATE_FLAGS = -std=gnu99 -D_GNU_SOURCE -pthread -fPIC -fvisibility=hidden -Iinclude -Isrc -Ilv2/core -Ilv2/clap $(DSP_CFLAGS) \
     $(CLAP_CFLAGS) $(CRYPTO_CFLAGS) $(PIN_CFLAGS) $(LV2_CFLAGS) -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u \
     -DOMX_RT_GATE_VIEW
 # the units that store a host root, judged; the rest of the core and the adapter joined by their graphs
@@ -1241,7 +1241,7 @@ RT_GATE_HOST_ROOTS = audio:clap_output_events.try_push audio:clap_input_events.s
     audio:clap_host_thread_pool.request_exec audio:clap_host_tail.changed audio:clap_host_params.request_flush \
     audio:LV2_Worker_Schedule.schedule_work audio:LV2_Log_Log.printf worker:LV2_Worker_Interface.work
 # omx-dsp's graphs, joined beside this tree's: the installed ones, unless OMX_RT_GATE_DSP_GRAPHS names others
-OMX_RT_GATE_DSP_GRAPHS ?= $(abspath $(dir $(shell command -v $(OMX_RT_GATE) 2>/dev/null))../share/omxdsp/rt-gate/graphs)
+OMX_RT_GATE_DSP_GRAPHS ?= $(abspath $(dir $(shell command -v $(OMX_RT_GATE) 2>/dev/null))../share/omx-dsp/rt-gate/graphs)
 
 .PHONY: rt-gate-graphs install-rt-gate-graphs test-rt-gate-control test-rt-gate-sabotage test-rt-gate
 rt-gate-graphs:
@@ -1274,7 +1274,7 @@ tests/thread_pool_bench: tests/thread_pool_bench.c $(CORE_SO)
 	$(CC) $(INCS) $(CFLAGS) -Werror -o $@ $< $(CORE_LINK_TEST) -ldl -lpthread -lm
 
 # what a chain of 8 members costs per frame, and a hash of its output over a fixed input: a measurement
-tests/chain_bench: tests/chain_bench.c src/clap_chain.h $(CORE_SO)
+tests/chain_bench: tests/chain_bench.c include/omx-clap/chain.h $(CORE_SO)
 	$(CC) $(INCS) $(CFLAGS) -Werror -o $@ $< $(CORE_LINK_TEST) -ldl -lpthread -lm
 
 .PHONY: bench-chain
@@ -1284,7 +1284,7 @@ bench-chain: tests/chain_bench tests/fake.clap tests/fake_compressor.clap
 # the same under ThreadSanitizer, the core and the fixture both built with it: the helpers' tasks, the hand-out word, the
 # completion count and the pool's start and end against the audio thread and the control thread (needs libtsan)
 tests/thread_pool_tsan: tests/thread_pool_test.c tests/test_util.h $(CORE_SRC) $(CORE_HEADERS)
-	$(CC) -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
 	    -Wno-tsan -fsanitize=thread -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o $@ $< $(CORE_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 
 tests/fake_pool_tsan.clap: tests/fake_pool.c
@@ -1299,7 +1299,7 @@ test-thread-pool-sabotage: tests/thread_pool_test.c tests/test_util.h $(CORE_SRC
 	mkdir -p build/thread-pool-sabotage
 	sed -e 's|^    while (atomic_load_explicit(&g_done, memory_order_acquire) < num)$$|    while (0)|' src/thread_pool.c > build/thread-pool-sabotage/thread_pool.c
 	! cmp -s src/thread_pool.c build/thread-pool-sabotage/thread_pool.c
-	$(CC) -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
 	    -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o build/thread-pool-sabotage/test $< \
 	    $(filter-out src/thread_pool.c,$(CORE_SRC) $(CRYPTO_LIBS)) build/thread-pool-sabotage/thread_pool.c src/abi_guard.S -ldl -lpthread -lm
 	! ./build/thread-pool-sabotage/test $(abspath tests/fake_pool.clap) > build/thread-pool-sabotage/log 2>&1
@@ -1314,9 +1314,9 @@ tests/resource_hints_test: tests/resource_hints_test.c tests/test_util.h $(CORE_
 # the library as a program outside this tree sees it: installed into a prefix of its own, found through its pkg-config file
 # and linked by that alone, with the defaults; the export list and the libraries it names are read off the file
 test-core: tests/core_link_test tests/fake.clap tests/fake_synth.clap tests/fault-1.clap $(CORE_SO)
-	sh tests/exports.sh $(CORE_FILE) $(CORE_MAP) src/clap_host.h src/clap_chain.h src/abi_guard.h
-	for h in $(CORE_HEADERS); do echo "#include \"$$(basename $$h)\"" | $(CC) -x c -fsyntax-only -Wall -Wextra -Werror -std=gnu99 -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) - || exit 1; done; echo "ok   each installed header compiles on its own"
-	@echo "the RT headers reach nothing that loads, allocates or waits:"; ! grep -n -E '#include <(dlfcn|pthread|stdlib|unistd|stdio)\.h>|clap_entry|dlopen|malloc|calloc' src/hosted_stage.h src/clap_stage.h src/omx_msgring.h && echo "ok   hosted_stage.h, clap_stage.h and omx_msgring.h include none of dlfcn, pthread, stdlib, unistd, stdio and name no clap_entry, dlopen or allocator"
+	sh tests/exports.sh $(CORE_FILE) $(CORE_MAP) include/omx-clap/host.h include/omx-clap/chain.h include/omx-clap/abi_guard.h
+	for h in $(CORE_HEADERS); do echo "#include \"$$(basename $$h)\"" | $(CC) -x c -fsyntax-only -Wall -Wextra -Werror -std=gnu99 -Iinclude -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) - || exit 1; done; echo "ok   each installed header compiles on its own"
+	@echo "the RT headers reach nothing that loads, allocates or waits:"; ! grep -n -E '#include <(dlfcn|pthread|stdlib|unistd|stdio)\.h>|clap_entry|dlopen|malloc|calloc' include/omx-clap/hosted_stage.h include/omx-clap/stage.h include/omx-clap/msgring.h && echo "ok   hosted_stage.h, clap_stage.h and omx_msgring.h include none of dlfcn, pthread, stdlib, unistd, stdio and name no clap_entry, dlopen or allocator"
 	./tests/core_link_test $(abspath $(CORE_LINK_FIXTURES))
 
 tests/core_link_test: tests/core_link_test.c $(CORE_SO) omx-clap.pc.in
@@ -1330,23 +1330,23 @@ tests/core_link_test: tests/core_link_test.c $(CORE_SO) omx-clap.pc.in
 
 # what one stage block costs, as the header is and with the six in_cycle stores relaxed (omx_clap_run's two,
 # omx_clap_run_ports' two and omx_clap_run_direct_status' two): a measurement
-bench-stage: tests/stage_bench.c src/clap_stage.h src/hosted_stage.h src/hosted_stage_limits.h src/omx_clap_midi.h src/omx_msgring.h src/abi_guard.h src/abi_guard.S
+bench-stage: tests/stage_bench.c include/omx-clap/stage.h include/omx-clap/hosted_stage.h include/omx-clap/hosted_stage_limits.h include/omx-clap/midi.h include/omx-clap/msgring.h include/omx-clap/abi_guard.h src/abi_guard.S
 	mkdir -p build/bench-relaxed
-	sed -e 's/atomic_store(&s->in_cycle, \([01]\));/atomic_store_explicit(\&s->in_cycle, \1, memory_order_relaxed);/' src/clap_stage.h > build/bench-relaxed/clap_stage.h
+	sed -e 's/atomic_store(&s->in_cycle, \([01]\));/atomic_store_explicit(\&s->in_cycle, \1, memory_order_relaxed);/' include/omx-clap/stage.h > build/bench-relaxed/clap_stage.h
 	test $$(grep -c 'in_cycle, [01], memory_order_relaxed' build/bench-relaxed/clap_stage.h) -eq 6
-	cp src/hosted_stage.h src/hosted_stage_limits.h src/clap_host_limits.h src/omx_clap_midi.h src/abi_guard.h src/omx_msgring.h build/bench-relaxed/
-	$(CC) -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -DBENCH_LABEL='"seq_cst"' -o build/stage_bench_seq_cst $< src/abi_guard.S -lm
+	cp include/omx-clap/hosted_stage.h include/omx-clap/hosted_stage_limits.h include/omx-clap/host_limits.h include/omx-clap/midi.h include/omx-clap/abi_guard.h include/omx-clap/msgring.h build/bench-relaxed/
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -DBENCH_LABEL='"seq_cst"' -o build/stage_bench_seq_cst $< src/abi_guard.S -lm
 	$(CC) -Ibuild/bench-relaxed $(CLAP_CFLAGS) $(CFLAGS) -Werror -DBENCH_LABEL='"relaxed"' -o build/stage_bench_relaxed $< src/abi_guard.S -lm
 	for i in 1 2 3; do ./build/stage_bench_seq_cst; ./build/stage_bench_relaxed; done
 
-tests/fake.clap: tests/fake_plugin.c src/omx_clap_ext.h
-	$(CC) -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $<
+tests/fake.clap: tests/fake_plugin.c include/omx-clap/ext.h
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $<
 
-tests/fake_mover.clap: tests/fake_mover.c src/omx_clap_ext.h
-	$(CC) -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $<
+tests/fake_mover.clap: tests/fake_mover.c include/omx-clap/ext.h
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $<
 
-tests/fake_panel.clap: tests/fake_panel.c src/omx_clap_ext.h src/clap_meters.h
-	$(CC) -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $<
+tests/fake_panel.clap: tests/fake_panel.c include/omx-clap/ext.h include/omx-clap/meters.h
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $<
 
 tests/fake_synth.clap: tests/fake_synth.c
 	$(CC) $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $< -lm
@@ -1360,8 +1360,8 @@ tests/fake_tool.clap: tests/fake_tool.c
 tests/fake_pool.clap: tests/fake_pool.c
 	$(CC) $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $< -lm
 
-tests/fake_compressor.clap: tests/fake_compressor.c src/clap_meters.h
-	$(CC) -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $< -lm
+tests/fake_compressor.clap: tests/fake_compressor.c include/omx-clap/meters.h
+	$(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $< -lm
 
 tests/fake_state.clap: tests/fake_state.c
 	$(CC) $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $<
@@ -1399,8 +1399,8 @@ test-no-sha256-copy:
 	bash tests/no_sha256_copy.sh --self-test
 	bash tests/no_sha256_copy.sh .
 
-# the parameter unit codes are this tree's (src/omx_param_units.h, the render of the omx-param-contract domain) and the JSON
-# string writer is omx-contract's (<omxcontract/omx_json_write.h>): no other source under src/, lv2/ or tools/ spells a units row or an escape loop of its own
+# the parameter unit codes are this tree's (include/omx-clap/param_units.h, the render of the omx-param-contract domain) and the JSON
+# string writer is omx-contract's (<omx_json_write.h>): no other source under src/, lv2/ or tools/ spells a units row or an escape loop of its own
 # (tests/no_contract_copy.py, with its self test)
 .PHONY: test-no-contract-copy
 test-no-contract-copy:
@@ -1539,8 +1539,8 @@ test-jack-params: $(PROG) tests/fake_mover.clap
 test-jack-params-ready-sabotage: tests/host_ready_wait.sh tests/jack_params_ready_sabotage.sh
 	./tests/jack_params_ready_sabotage.sh
 
-tests/clap_layout_pin: tests/clap_layout_pin.c src/layout_pin.h src/omx_clap_raw.h src/abi_guard.h src/abi_guard.S
-	$(CC) -Isrc $(PIN_CFLAGS) $(CLAP_CFLAGS) $(CFLAGS) -Werror -o $@ $< src/abi_guard.S $(PIN_LIBS) -ldl
+tests/clap_layout_pin: tests/clap_layout_pin.c src/layout_pin.h include/omx-clap/raw.h include/omx-clap/abi_guard.h src/abi_guard.S
+	$(CC) -Iinclude -Isrc $(PIN_CFLAGS) $(CLAP_CFLAGS) $(CFLAGS) -Werror -o $@ $< src/abi_guard.S $(PIN_LIBS) -ldl
 
 # the same behind plugin-hostd: the daemon hashes the .clap, sends pin_expect with the layout pin_set gave it, and this
 # host answers the add. PLUGIN_HOSTD is the daemon, built in a plugin-hostd checkout by default.
@@ -1603,17 +1603,17 @@ test-host-verbs-sabotage: $(PROG) tests/fake.clap tests/fake_synth.clap $(if $(O
 	OMX_CONTRACT_PATH=$(or $(OMX_CONTRACT_PATH),$(HOST_VERBS_CONTRACT)) $(HOST_VERBS_DECLARED) ./tests/host_verbs_sabotage.sh
 
 # what the tests read of the verbs omx-clap-host answers, from the header over plugin-hostd-protocol's renders
-# (src/host_verbs.h, which includes <plugin-hostd/plugin_hostd_protocol_host_verbs.h> and its vocabulary) and the layout
+# (src/host_verbs.h, which includes <plugin-hostd-protocol/host_verbs.h> and its vocabulary) and the layout
 # scheme from plugin-db's pin.h: a test names no code or verb of its own
 HASH := \#
-host_declared = $(shell printf '$(HASH)include "host_verbs.h"\n$(HASH)include <plugin-db/pin.h>\n%s\n' $(1) | $(CC) -Isrc $(CLAP_CFLAGS) $(PROTOCOL_CFLAGS) $(PIN_CFLAGS) -E -P - | tail -n 1 | sed -e 's/^[("]//' -e 's/[)"]$$//')
+host_declared = $(shell printf '$(HASH)include "host_verbs.h"\n$(HASH)include <plugin-db/pin.h>\n%s\n' $(1) | $(CC) -Iinclude -Isrc $(CLAP_CFLAGS) $(PROTOCOL_CFLAGS) $(PIN_CFLAGS) -E -P - | tail -n 1 | sed -e 's/^[("]//' -e 's/[)"]$$//')
 HOST_PIN_DECLARED = $(foreach n,OMX_REPLY_HOST_PIN_ABSENT_RESP OMX_REPLY_HOST_PIN_LAYOUT_MISMATCH_RESP OMX_VERB_PIN_EXPECT PHD_PIN_LAYOUT_SCHEME,$(n)='$(call host_declared,$(n))')
 HOST_INFO_DECLARED = $(foreach n,OMX_REPLY_HOST_NO_PARAM_CONTRACT_RESP OMX_HOST_EVENTS_REMOTE_PAGES_CHANGED,$(n)='$(call host_declared,$(n))')
 # plugin-hostd-protocol's render of the verbs this host answers (ruling R5), on the protocol's include path
-PROTOCOL_HOST_VERBS_H = $(firstword $(wildcard $(patsubst -I%,%/plugin-hostd/plugin_hostd_protocol_host_verbs.h,$(filter -I%,$(PROTOCOL_CFLAGS)))))
+PROTOCOL_HOST_VERBS_H = $(firstword $(wildcard $(patsubst -I%,%/plugin-hostd-protocol/host_verbs.h,$(filter -I%,$(PROTOCOL_CFLAGS)))))
 HOST_VERBS_DECLARED = PHD_PIN_LAYOUT_SCHEME='$(call host_declared,PHD_PIN_LAYOUT_SCHEME)' HOST_VERBS_HEADER='$(PROTOCOL_HOST_VERBS_H)'
 # what the tests behind plugin-hostd read of the daemon's protocol, from the header of the checkout they run
-phd_declared = $(shell printf '$(HASH)include <plugin-hostd/protocol.h>\n$(HASH)include <plugin-db/pin.h>\n%s\n' $(1) | $(CC) $(PROTOCOL_CFLAGS) $(PIN_CFLAGS) -E -P - | tail -n 1 | sed -e 's/^[("]//' -e 's/[)"]$$//')
+phd_declared = $(shell printf '$(HASH)include <plugin-hostd-protocol/surface.h>\n$(HASH)include <plugin-db/pin.h>\n%s\n' $(1) | $(CC) $(PROTOCOL_CFLAGS) $(PIN_CFLAGS) -E -P - | tail -n 1 | sed -e 's/^[("]//' -e 's/[)"]$$//')
 PHD_CHAIN_DECLARED = $(foreach n,PHD_READY_LINE OMX_VERB_CHAIN PHD_EVENT_CHAIN_FORMED PHD_EVENT_INSTANCE_QUARANTINED OMX_VERB_WORKER_LIST PHD_PLACE_CHAIN_PREFIX,$(n)='$(call phd_declared,$(n))')
 PHD_NODE_DECLARED = $(foreach n,PHD_NODE_METADATA_PRETTY_NAME_KEY PHD_NODE_METADATA_PRETTY_NAME_FORMAT PHD_NODE_METADATA_INSTANCE_KEY PHD_NODE_METADATA_INSTANCE_FORMAT PHD_NODE_METADATA_LABELLED_NAME_FORMAT PHD_NODE_LABEL_MAX OMX_VERB_NODE_LABEL OMX_REPLY_PLUGIN_HOSTD_LABEL_INVALID_RESP,$(n)='$(call phd_declared,$(n))')
 PHD_DECLARED = $(foreach n,OMX_REPLY_HOST_PIN_ABSENT_RESP OMX_REPLY_PLUGIN_HOSTD_PIN_BINARY_MISMATCH_RESP OMX_REPLY_HOST_PIN_LAYOUT_MISMATCH_RESP OMX_VERB_PIN_EXPECT OMX_VERB_PIN_SET OMX_VERB_PIN_CLEAR PHD_PIN_LAYOUT_SCHEME PHD_READY_LINE OMX_REPLY_HOST_NO_PARAM_CONTRACT_RESP PHD_EVENT_REMOTE_PAGES_CHANGED PHD_PIN_MODE_STRICT,$(n)='$(call phd_declared,$(n))')
@@ -1644,7 +1644,7 @@ test-chain-host: $(PROG) tests/jack_identity tests/jack_latency_probe tests/fake
 # so it reports nothing (tests/chain_host_e2e.sh with CHAIN_HOST_STRESS rounds, the quantum changed all along)
 build/tsan/omx-clap-host: $(SRC) $(CORE_SRC) $(CORE_HEADERS) src/effects.h $(LV2_LIB) $(PROTOCOL_LIB)
 	mkdir -p build/tsan
-	$(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(INCS) $(X11_CFLAGS) $(DSP_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -fsanitize=thread -Wno-tsan \
+	$(CC) -Iinclude -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(INCS) $(X11_CFLAGS) $(DSP_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -fsanitize=thread -Wno-tsan \
 	    -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o $@ $(SRC) $(CORE_SRC) src/abi_guard.S $(LV2_LIB) \
 	    $(CRYPTO_LIBS) $(PROTOCOL_LIBS) $(PIN_LIBS) $(LIBS) $(X11_LIBS)
 
@@ -1827,7 +1827,7 @@ build/lv2/omx-midi-echo.lv2/omx-midi-echo.so: $(LV2_FIXTURE_DIR)/lv2_midi_echo.c
 	cp $(LV2_FIXTURE_DIR)/omx-midi-echo.lv2/*.ttl $(@D)/
 	$(CC) $(LV2_FIXTURE_CFLAGS) -o $@ $< -lm
 
-LV2_TEST_CFLAGS = -Isrc -Ilv2/core -Ilv2/clap -Ilv2/tests $(LV2_CFLAGS) $(CFLAGS) -Werror -ffp-contract=off
+LV2_TEST_CFLAGS = -Iinclude -Isrc -Ilv2/core -Ilv2/clap -Ilv2/tests $(LV2_CFLAGS) $(CFLAGS) -Werror -ffp-contract=off
 LV2_WRAP = -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free
 # lv2_run_test's lock witness (#63): the wraps only its own link line carries, since only it defines them
 LV2_LOCK_WRAP = -Wl,--wrap=pthread_mutex_lock,--wrap=pthread_mutex_trylock
@@ -1866,12 +1866,12 @@ $(LV2_ASAN_DIR)/omx-midi-echo.lv2/omx-midi-echo.so: $(LV2_FIXTURE_DIR)/lv2_midi_
 
 $(LV2_ASAN_DIR)/lv2_asan_test: lv2/tests/lv2_asan_test.c $(LV2_CORE_SRC) lv2/core/lv2_core.h
 	@mkdir -p $(@D)
-	$(CC) $(LV2_ASAN_FLAGS) -Isrc -Ilv2/core -o $@ lv2/tests/lv2_asan_test.c $(LV2_CORE_SRC) src/abi_guard.S -ldl -lpthread -lm
+	$(CC) $(LV2_ASAN_FLAGS) -Iinclude -Isrc -Ilv2/core -o $@ lv2/tests/lv2_asan_test.c $(LV2_CORE_SRC) src/abi_guard.S -ldl -lpthread -lm
 
 # the bundle half under it too: the host test with the whole of lv2/core in the same build, run against the regular bundles
 $(LV2_ASAN_DIR)/lv2_host_test: lv2/tests/lv2_host_test.c $(LV2_CORE_SRC) lv2/core/lv2_core.h lv2/tests/lv2_test_util.h $(LV2_FIXTURE_DIR)/lv2_worker_gain.h $(LV2_FIXTURE_DIR)/lv2_event_fixture.h $(LV2_FIXTURE_DIR)/lv2_ll_midi_fixture.h
 	@mkdir -p $(@D)
-	$(CC) $(LV2_ASAN_FLAGS) -Isrc -Ilv2/core -Ilv2/clap -Ilv2/tests -o $@ lv2/tests/lv2_host_test.c $(LV2_CORE_SRC) src/abi_guard.S -Wl,--wrap=strdup,--wrap=free -ldl -lpthread -lm
+	$(CC) $(LV2_ASAN_FLAGS) -Iinclude -Isrc -Ilv2/core -Ilv2/clap -Ilv2/tests -o $@ lv2/tests/lv2_host_test.c $(LV2_CORE_SRC) src/abi_guard.S -Wl,--wrap=strdup,--wrap=free -ldl -lpthread -lm
 
 test-lv2-asan: $(LV2_ASAN_DIR)/lv2_asan_test $(LV2_ASAN_DIR)/omx-midi-echo.lv2/omx-midi-echo.so $(LV2_ASAN_DIR)/lv2_host_test $(LV2_BUNDLES)
 	ASAN_OPTIONS=detect_leaks=0 ./$(LV2_ASAN_DIR)/lv2_asan_test $(LV2_ASAN_DIR)
@@ -1886,7 +1886,7 @@ test-lv2-drain-sabotage: lv2/tests/lv2_host_test.c $(LV2_CORE_SRC) lv2/core/lv2_
 	cp lv2/core/*.c lv2/core/*.h $(LV2_DRAIN_SAB)/core/
 	sed -i -e '/^    worker_drain(in);$$/d' $(LV2_DRAIN_SAB)/core/lv2_instance.c
 	! cmp -s lv2/core/lv2_instance.c $(LV2_DRAIN_SAB)/core/lv2_instance.c
-	$(CC) -g -O1 -fPIC -D_GNU_SOURCE -std=gnu99 -Wall -Wextra -Werror -ffp-contract=off $(LV2_CFLAGS) $(DSP_CFLAGS) -Wno-unused-function -Isrc -I$(LV2_DRAIN_SAB)/core -Ilv2/clap -Ilv2/tests -o $(LV2_DRAIN_SAB)/lv2_host_test lv2/tests/lv2_host_test.c \
+	$(CC) -g -O1 -fPIC -D_GNU_SOURCE -std=gnu99 -Wall -Wextra -Werror -ffp-contract=off $(LV2_CFLAGS) $(DSP_CFLAGS) -Wno-unused-function -Iinclude -Isrc -I$(LV2_DRAIN_SAB)/core -Ilv2/clap -Ilv2/tests -o $(LV2_DRAIN_SAB)/lv2_host_test lv2/tests/lv2_host_test.c \
 	    $(addprefix $(LV2_DRAIN_SAB)/core/,$(notdir $(LV2_CORE_SRC))) src/abi_guard.S -Wl,--wrap=strdup,--wrap=free -ldl -lpthread -lm
 	! ./$(LV2_DRAIN_SAB)/lv2_host_test build/lv2 $(LILV_LIB) > $(LV2_DRAIN_SAB)/log 2>&1
 	grep -q '^FAIL worker drain (deactivate)' $(LV2_DRAIN_SAB)/log
@@ -1902,7 +1902,7 @@ LV2_TSAN_FLAGS = -fsanitize=thread -fno-omit-frame-pointer -g -O1 -fPIC -D_GNU_S
 
 $(LV2_TSAN_DIR)/lv2_activate_run_race_test: lv2/tests/lv2_activate_run_race_test.c $(LV2_CORE_SRC) lv2/core/lv2_core.h
 	@mkdir -p $(@D)
-	$(CC) $(LV2_TSAN_FLAGS) -Isrc -Ilv2/core -o $@ $< $(LV2_CORE_SRC) src/abi_guard.S -ldl -lpthread -lm
+	$(CC) $(LV2_TSAN_FLAGS) -Iinclude -Isrc -Ilv2/core -o $@ $< $(LV2_CORE_SRC) src/abi_guard.S -ldl -lpthread -lm
 
 test-lv2-tsan: $(LV2_TSAN_DIR)/lv2_activate_run_race_test $(LV2_BUNDLES)
 	TSAN_OPTIONS=halt_on_error=1 ./$(LV2_TSAN_DIR)/lv2_activate_run_race_test build/lv2
@@ -1930,12 +1930,12 @@ test-lv2-direct-sabotage:
 	bash tests/lv2_direct_sabotage.sh
 
 # the adapter's cost per process() call at 96 and 192 kHz, quantum 128: figures printed, nothing judged
-lv2/tests/lv2_cost: lv2/tests/lv2_cost.c $(LV2_LIB) lv2/tests/lv2_test_util.h src/omx_clap_raw.h
+lv2/tests/lv2_cost: lv2/tests/lv2_cost.c $(LV2_LIB) lv2/tests/lv2_test_util.h include/omx-clap/raw.h
 	$(CC) $(LV2_TEST_CFLAGS) $(CLAP_CFLAGS) -o $@ $< $(LV2_LIB) $(CRYPTO_LIBS) -ldl -lpthread -lm
 
 # the adapter as a program outside this tree sees it: installed into a prefix of its own, found through its pkg-config
 # file and linked by that alone
-lv2/tests/lv2_link_test: lv2/tests/lv2_link_test.c $(LV2_LIB) omx-clap-lv2.pc.in omx-clap.pc.in src/omx_clap_raw.h
+lv2/tests/lv2_link_test: lv2/tests/lv2_link_test.c $(LV2_LIB) omx-clap-lv2.pc.in omx-clap.pc.in include/omx-clap/raw.h
 	rm -rf build/lv2-stage
 	$(MAKE) install-lib install-lv2 PREFIX=$(CURDIR)/build/lv2-stage/usr LIBDIR=$(CURDIR)/build/lv2-stage/usr/lib
 	$(PKG_CONFIG) --exists clap || printf 'Name: clap\nDescription: the headers named by CLAP_CFLAGS\nVersion: 1\nCflags: $(CLAP_CFLAGS)\n' > build/lv2-stage/usr/lib/pkgconfig/clap.pc
@@ -1996,7 +1996,7 @@ build/bench/probe: bench/probe.c
 
 build/bench/inproc: bench/inproc.c $(LV2_LIB) $(CORE_SO)
 	@mkdir -p $(@D)
-	$(CC) -Isrc -Ilv2/core -Ilv2/clap $(CLAP_CFLAGS) $(PIPEWIRE_CFLAGS) $(CFLAGS) -o $@ $< $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK_TEST) $(PIPEWIRE_LIBS) -ldl -lpthread -lm
+	$(CC) -Iinclude -Isrc -Ilv2/core -Ilv2/clap $(CLAP_CFLAGS) $(PIPEWIRE_CFLAGS) $(CFLAGS) -o $@ $< $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK_TEST) $(PIPEWIRE_LIBS) -ldl -lpthread -lm
 
 build/bench/omx-lv2-bridge.clap: bench/lv2_bridge.c $(LV2_LIB)
 	@mkdir -p $(@D)
@@ -2047,8 +2047,8 @@ FUZZ_DEPS      := fuzz/fuzz.h fuzz/alloc.h fuzz/alloc.c src/preset_file.c src/pr
 # $(1): the flags of the build; the reader is instrumented for the fuzzer's feedback without linking it
 define fuzz_build
 	@mkdir -p $(@D)
-	$(FUZZ_CC) $(1) -fsanitize=fuzzer-no-link -Isrc $(PROTOCOL_CFLAGS) -include fuzz/alloc.h -c -o $@.reader.o $(FUZZ_READER_$*)
-	$(FUZZ_CC) $(1) -fsanitize=fuzzer -Isrc -Ifuzz $(PROTOCOL_CFLAGS) -o $@ $< fuzz/alloc.c $@.reader.o -lm
+	$(FUZZ_CC) $(1) -fsanitize=fuzzer-no-link -Iinclude -Isrc $(PROTOCOL_CFLAGS) -include fuzz/alloc.h -c -o $@.reader.o $(FUZZ_READER_$*)
+	$(FUZZ_CC) $(1) -fsanitize=fuzzer -Iinclude -Isrc -Ifuzz $(PROTOCOL_CFLAGS) -o $@ $< fuzz/alloc.c $@.reader.o -lm
 endef
 
 $(FUZZ_BUILD)/fuzz_%: fuzz/fuzz_%.c $(FUZZ_DEPS)
@@ -2098,8 +2098,8 @@ FUZZ_STATIC_FLAGS := -O2 -g -std=gnu99 -D_GNU_SOURCE -Wall -Wextra -Werror
 
 $(FUZZ_STATIC_BUILD)/fuzz_%: fuzz/fuzz_%.c fuzz/standalone.c $(FUZZ_DEPS)
 	@mkdir -p $(@D)
-	$(FUZZ_CC) $(FUZZ_STATIC_FLAGS) -Isrc $(PROTOCOL_CFLAGS) -include fuzz/alloc.h -c -o $@.reader.o $(FUZZ_READER_$*)
-	$(FUZZ_CC) $(FUZZ_STATIC_FLAGS) -static -Isrc -Ifuzz $(PROTOCOL_CFLAGS) -o $@ $< fuzz/alloc.c fuzz/standalone.c $@.reader.o -lm
+	$(FUZZ_CC) $(FUZZ_STATIC_FLAGS) -Iinclude -Isrc $(PROTOCOL_CFLAGS) -include fuzz/alloc.h -c -o $@.reader.o $(FUZZ_READER_$*)
+	$(FUZZ_CC) $(FUZZ_STATIC_FLAGS) -static -Iinclude -Isrc -Ifuzz $(PROTOCOL_CFLAGS) -o $@ $< fuzz/alloc.c fuzz/standalone.c $@.reader.o -lm
 
 fuzz-static: $(FUZZ_HARNESSES:%=$(FUZZ_STATIC_BUILD)/fuzz_%)
 	@set -e; for h in $(FUZZ_HARNESSES); do \
@@ -2108,7 +2108,7 @@ fuzz-static: $(FUZZ_HARNESSES:%=$(FUZZ_STATIC_BUILD)/fuzz_%)
 # the seed corpus is written from the tree's own fixtures (fuzz/gen-corpus.c), never from a network, and committed
 $(FUZZ_BUILD)/gen-corpus: fuzz/gen-corpus.c fuzz/fuzz.h src/preset_file.c src/preset_file.h src/lv2_locate.h
 	@mkdir -p $(@D)
-	$(FUZZ_CC) -O1 -g -std=gnu99 -Wall -Wextra -Werror -Isrc $(PROTOCOL_CFLAGS) -isystem $(OMX_CONTRACT_DIR)/include -o $@ fuzz/gen-corpus.c src/preset_file.c -lm
+	$(FUZZ_CC) -O1 -g -std=gnu99 -Wall -Wextra -Werror -Iinclude -Isrc $(PROTOCOL_CFLAGS) -isystem $(OMX_CONTRACT_DIR)/include -o $@ fuzz/gen-corpus.c src/preset_file.c -lm
 
 fuzz-corpus: $(FUZZ_BUILD)/gen-corpus
 	rm -rf fuzz/corpus
@@ -2138,27 +2138,27 @@ test-state-busy: tests/clap_state_busy_test tests/fake_state.clap
 
 # the guarded plugin call against plugins that break the calling convention (tests/abi_guard_test.c), and its cost per
 # call (tests/abi_guard_bench.c, not a gate: it prints)
-tests/abi_guard_test: tests/abi_guard_test.c src/abi_guard.S src/abi_guard.h
+tests/abi_guard_test: tests/abi_guard_test.c src/abi_guard.S include/omx-clap/abi_guard.h
 	$(CC) $(CFLAGS) -o $@ tests/abi_guard_test.c src/abi_guard.S
 
-tests/abi_guard_bench: tests/abi_guard_bench.c src/abi_guard.S src/abi_guard.h
+tests/abi_guard_bench: tests/abi_guard_bench.c src/abi_guard.S include/omx-clap/abi_guard.h
 	$(CC) $(CFLAGS) -o $@ tests/abi_guard_bench.c src/abi_guard.S
 
 # what the host adds per call and per sample on an empty plugin, split by guard (tests/hosted_cost_bench.c, not a gate:
 # it prints); -O2, the level an engine compiles the inline body at
 tests/hosted_cost_bench: tests/hosted_cost_bench.c $(CORE_SO)
-	$(CC) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Isrc -o $@ $< $(CORE_LINK_TEST) -lm
+	$(CC) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Iinclude -Isrc -o $@ $< $(CORE_LINK_TEST) -lm
 
 # the same bench with its LV2 and mixed chains: a binary of its own, as test-hosted-clamp holds the plain one to no libm
-tests/hosted_cost_bench_lv2: tests/hosted_cost_bench.c $(CORE_SO) $(LV2_LIB) src/clap_chain.h
-	$(CC) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) $(LV2_CFLAGS) -DHOSTED_COST_LV2 -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Isrc -Ilv2/core -Ilv2/clap -o $@ $< $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK_TEST) -ldl -lm
+tests/hosted_cost_bench_lv2: tests/hosted_cost_bench.c $(CORE_SO) $(LV2_LIB) include/omx-clap/chain.h
+	$(CC) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) $(LV2_CFLAGS) -DHOSTED_COST_LV2 -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Iinclude -Isrc -Ilv2/core -Ilv2/clap -o $@ $< $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK_TEST) -ldl -lm
 
 # every plugin of an LV2 directory through the adapter: one line per plugin, tests/lv2_direct_identity.sh compares two trees'
-lv2/tests/lv2_direct_identity: lv2/tests/lv2_direct_identity.c $(LV2_LIB) src/omx_clap_raw.h
+lv2/tests/lv2_direct_identity: lv2/tests/lv2_direct_identity.c $(LV2_LIB) include/omx-clap/raw.h
 	$(CC) $(LV2_TEST_CFLAGS) $(CLAP_CFLAGS) -o $@ $< $(LV2_LIB) $(CRYPTO_LIBS) -ldl -lpthread -lm
 
-tests/hosted_clamp_test: tests/hosted_clamp_test.c src/hosted_stage.h
-	$(CC) $(CLAP_CFLAGS) $(DSP_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -Isrc -o $@ $< -lm
+tests/hosted_clamp_test: tests/hosted_clamp_test.c include/omx-clap/hosted_stage.h
+	$(CC) $(CLAP_CFLAGS) $(DSP_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -Iinclude -Isrc -o $@ $< -lm
 
 .PHONY: test-hosted-clamp
 test-hosted-clamp: tests/hosted_clamp_test tests/hosted_cost_bench
@@ -2176,7 +2176,7 @@ test-abi-guard: tests/abi_guard_test
 	tests/abi_guard_test
 	@set -e; o=$$(mktemp -d); trap 'rm -rf "$$o"' EXIT; \
 	  sed 's/OMX_ABI_A(0.5)/OMX_ABI_A(5)/' tests/abi_guard_float_refused.c > $$o/int.c; \
-	  $(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Isrc -c -o $$o/int.o $$o/int.c \
+	  $(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Iinclude -Isrc -c -o $$o/int.o $$o/int.c \
 	    || { echo "FAIL the control, an int through OMX_ABI_A, did not compile"; exit 1; }; \
 	  if $(CC) $(filter-out -MMD -MP,$(CFLAGS)) -c -o $$o/double.o tests/abi_guard_float_refused.c 2> $$o/err; then \
 	    echo "FAIL a double through OMX_ABI_A compiled"; exit 1; fi; \

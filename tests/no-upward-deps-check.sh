@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 #
 # no-upward-deps-check.sh — omx-clap is the lower layer: nothing in its build, tests, CI or packaging needs an
-# omx-plugins header or devel package (#117). The panel-description layout is declared here (src/omx_clap_ext.h,
+# omx-plugins header or devel package (#117). The panel-description layout is declared here (include/omx-clap/ext.h,
 # tests/panel_abi_test.c) and omx-plugins holds its copy to this tree's installed header, never the other way round.
 #
 #   no-upward-deps-check.sh [--self-test] [--root <dir>]
@@ -77,7 +77,7 @@ self_test() {
     printf 'BuildRequires: gcc\n\n%%changelog\n' >"$tmp/clean/packaging/x.spec"
     printf 'Source: x\nBuild-Depends: gcc\n' >"$tmp/clean/debian/control"
     printf '#!/usr/bin/make -f\n%%:\n\tdh $@\n' >"$tmp/clean/debian/rules"
-    printf 'Name: x\nRequires: omxdsp >= 0.34.0\n' >"$tmp/clean/x.pc.in"
+    printf 'Name: x\nRequires: omx-dsp >= 0.34.0\n' >"$tmp/clean/x.pc.in"
     printf 'plugin-hostd 0.20.0\n' >"$tmp/clean/packaging/deps.txt"
     printf '#!/bin/bash\ngit clone -q https://github.com/Open-Mixer/plugin-hostd "$1"\n' >"$tmp/clean/.github/fetch.sh"
     # the runtime places may name the plugin packages under test: bench reports their installed versions
@@ -101,7 +101,7 @@ self_test() {
         ".github/workflows/ci.yml|          git clone --depth 1 https://github.com/Open-Mixer/omx-plugins /tmp/p|a git clone in CI"
         ".github/workflows/ci.yml|          repository: Open-Mixer/omx-plugins|a checkout of omx-plugins in CI"
         ".github/fetch.sh|git clone -q https://github.com/Open-Mixer/omx-plugins \"\$1\"|a git clone in .github's scripts"
-        "x.pc.in|Requires: omxdsp >= 0.34.0, omxplugins|a .pc.in Requires"
+        "x.pc.in|Requires: omx-dsp >= 0.34.0, omxplugins|a .pc.in Requires"
         "x.pc.in|Requires.private: omx-plugins|a .pc.in Requires.private"
         "debian/rules|	dh_auto_build -- CFLAGS=-I/usr/include/omx-plugins|an -I path in debian/rules"
         "packaging/deps.txt|omx-plugins-devel  omx-plugins-dev  0.19.0|a deps.txt row"

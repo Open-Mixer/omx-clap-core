@@ -59,29 +59,29 @@
 
 #include "effects.h"
 #include "live_list.h"
-#include "clap_host.h"
-#include "clap_chain.h"
-#include "clap_meters.h"
+#include <omx-clap/host.h>
+#include <omx-clap/chain.h>
+#include <omx-clap/meters.h>
 #include "meter_reader.h"
 #include "cycle_gate.h"
-#include "hosted_stage_limits.h"
+#include <omx-clap/hosted_stage_limits.h>
 #include "state_root.h"
 #include "host_transport.h"
 #include "host_verbs.h"
 #include "layout_pin.h"
-#include "omx_clap_vocabulary.h"
-#include <plugin-hostd/plugin_hostd_protocol_vocabulary.h>
+#include <omx-clap/vocabulary.h>
+#include <plugin-hostd-protocol/vocabulary.h>
 #include "lv2_locate.h"
 #include "window.h"
 #include "xrun_report.h"
-#include "omx_msgring.h"
+#include <omx-clap/msgring.h>
 #include "preset_file.h"
-#include "omx_clap_lv2.h"
-#include "host-dispatch.h"
+#include <omx-clap/lv2.h>
+#include <plugin-hostd-protocol/host-dispatch.h>
 /* a remote page on the wire has the protocol's slots, and a CLAP page has as many */
 _Static_assert(HOST_REMOTE_PAGE_SLOTS == CLAP_REMOTE_CONTROLS_COUNT, "a remote page has CLAP's slots");
-#include "socket.h"
-#include <plugin-hostd/protocol.h>
+#include <plugin-hostd-protocol/socket.h>
+#include <plugin-hostd-protocol/surface.h>
 
 
 /*
@@ -5004,7 +5004,7 @@ int effects_note_out_drops(int effect_id, char *reply, size_t size)
     return SUCCESS;
 }
 
-// a plugin that returned with a callee-saved register changed (src/abi_guard.h), said once on the feedback port and on
+// a plugin that returned with a callee-saved register changed (include/omx-clap/abi_guard.h), said once on the feedback port and on
 // stderr from this thread: the audio thread only recorded it. An LV2 plugin's record is the adapter's, whose guard put
 // the registers back inside the shim before the core's guard could see them
 static void abi_clobber_notify(effect_t *effect)

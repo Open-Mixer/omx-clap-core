@@ -38,8 +38,8 @@
 ************************************************************************************************************************
 */
 
-#ifndef CLAP_HOST_H
-#define CLAP_HOST_H
+#ifndef OMX_CLAP_HOST_H
+#define OMX_CLAP_HOST_H
 
 
 /*
@@ -50,18 +50,18 @@
 
 #include <clap/clap.h>
 #include <math.h>
-#include <omxcontract/omx_resource_hints.h>
+#include <omx_resource_hints.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
-#include "clap_host_extensions.h"
-#include "clap_stage.h"
-#include "omx_clap_ext.h"
-#include "omx_clap_vocabulary.h"
-#include "omx_msgring.h"
+#include <omx-clap/host_extensions.h>
+#include <omx-clap/stage.h>
+#include <omx-clap/ext.h>
+#include <omx-clap/vocabulary.h>
+#include <omx-clap/msgring.h>
 
 
 /*

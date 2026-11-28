@@ -20,7 +20,7 @@ import tempfile
 
 # a plugin-hostd package, never plugin-hostd-protocol's
 PACKAGE = r"(?<![\w.-])plugin-hostd(?:-devel|-dev|-contract|-tests)?(?![\w.-])"
-# what plugin-hostd itself installs; plugin-hostd/protocol.h and the headers beside it are plugin-hostd-protocol's
+# what plugin-hostd itself installs; plugin-hostd-protocol/surface.h and the headers beside it are plugin-hostd-protocol's
 OWN_HEADERS = r'#\s*include\s*[<"]plugin-hostd/(?:pin|plugin_hostd_vocabulary)\.h[>"]'
 
 

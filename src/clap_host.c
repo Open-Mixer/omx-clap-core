@@ -51,8 +51,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "clap_host.h"
-#include "clap_meters.h"
+#include <omx-clap/host.h>
+#include <omx-clap/meters.h>
 #include "idle_hold.h"
 #include "param_contract.h"
 #include "resource_hints.h"

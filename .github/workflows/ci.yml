@@ -300,7 +300,7 @@ jobs:
           # harness import
           dnf install -y --setopt=install_weak_deps=False cjson-devel mod-host omx-contract python3-plugin-hostd-client
           pkg-config --exists plugin-hostd-protocol
-          pkg-config --exists omxdsp
+          pkg-config --exists omx-dsp
           pkg-config --exists omx-contract
           command -v mod-host
 
@@ -790,7 +790,7 @@ jobs:
           # python3-plugin-hostd-client: the protocol's Python client, which the parity harness imports
           dnf install -y --setopt=install_weak_deps=False cjson-devel mod-host python3-plugin-hostd-client
           pkg-config --exists plugin-hostd-protocol
-          pkg-config --exists omxdsp
+          pkg-config --exists omx-dsp
           pkg-config --exists omx-contract
           command -v mod-host
 
@@ -866,7 +866,7 @@ jobs:
         run: |
           set -euo pipefail
           dnf builddep -y --setopt=install_weak_deps=False packaging/omx-clap-host.spec
-          pkg-config --exists omxdsp
+          pkg-config --exists omx-dsp
 
       # the parallel jobs from the job's CPU quota and the runner's declared CPUs, never the host's nproc
       - name: The parallel jobs this runner may run
@@ -972,9 +972,9 @@ jobs:
           for rpm in rpms/omx-clap-devel-[0-9]*.${{ matrix.cell.arch }}.rpm; do
             rpm -qlp "$rpm"
             files "$rpm" > files.txt
-            printf '%s\n' '/usr/lib*/libomx-clap.so' '/usr/lib*/pkgconfig/omx-clap.pc' /usr/include/omx-clap-host/clap_host.h \
-              /usr/include/omx-clap-host/clap_host_limits.h /usr/include/omx-clap-host/omx_clap_vocabulary.h /usr/include/omx-clap-host/omx_param_units.h /usr/include/omx-clap-host/omx_param_unit_ids.h /usr/include/omx-clap-host/omx_param_scales.h /usr/include/omx-clap-host/hosted_stage_limits.h /usr/include/omx-clap-host/clap_stage.h /usr/include/omx-clap-host/hosted_stage.h \
-              /usr/include/omx-clap-host/clap_host_extensions.h /usr/include/omx-clap-host/omx_clap_ext.h /usr/include/omx-clap-host/omx_msgring.h /usr/include/omx-clap-host/clap_meters.h /usr/include/omx-clap-host/omx_clap_raw.h /usr/include/omx-clap-host/omx_clap_midi.h /usr/include/omx-clap-host/clap_chain.h /usr/include/omx-clap-host/abi_guard.h \
+            printf '%s\n' '/usr/lib*/libomx-clap.so' '/usr/lib*/pkgconfig/omx-clap.pc' /usr/include/omx-clap/host.h \
+              /usr/include/omx-clap/host_limits.h /usr/include/omx-clap/vocabulary.h /usr/include/omx-clap/param_units.h /usr/include/omx-clap/param_unit_ids.h /usr/include/omx-clap/param_scales.h /usr/include/omx-clap/hosted_stage_limits.h /usr/include/omx-clap/stage.h /usr/include/omx-clap/hosted_stage.h \
+              /usr/include/omx-clap/host_extensions.h /usr/include/omx-clap/ext.h /usr/include/omx-clap/msgring.h /usr/include/omx-clap/meters.h /usr/include/omx-clap/raw.h /usr/include/omx-clap/midi.h /usr/include/omx-clap/chain.h /usr/include/omx-clap/abi_guard.h \
               /usr/share/omx-clap/omx-clap.map \
               /usr/share/omx-clap/fixtures/fault_clap.c /usr/share/omx-clap/fixtures/fixtures.mk /usr/share/omx-clap/fixtures/lv2_worker_gain.c \
               /usr/share/omx-clap/fixtures/lv2_worker_gain.h /usr/share/omx-clap/fixtures/omx-worker-gain.lv2/manifest.ttl \
@@ -1013,8 +1013,8 @@ jobs:
           for rpm in rpms/omx-clap-lv2-devel-[0-9]*.${{ matrix.cell.arch }}.rpm; do
             rpm -qlp "$rpm"
             files "$rpm" > files.txt
-            printf '%s\n' '/usr/lib*/libomx-clap-lv2.a' '/usr/lib*/pkgconfig/omx-clap-lv2.pc' /usr/include/omx-clap-lv2/omx_clap_lv2.h \
-              /usr/include/omx-clap-lv2/omx_lv2_features.h /usr/include/omx-clap-lv2/abi_guard.h \
+            printf '%s\n' '/usr/lib*/libomx-clap-lv2.a' '/usr/lib*/pkgconfig/omx-clap-lv2.pc' /usr/include/omx-clap/lv2.h \
+              /usr/include/omx-clap/lv2_features.h /usr/include/omx-clap/abi_guard.h \
               /usr/share/licenses/omx-clap-lv2-devel/COPYING /usr/share/doc/omx-clap-lv2-devel/README.md | sort > expected.txt
             diff -u <(sed 's,/usr/lib64/,/usr/lib*/,' files.txt) expected.txt
             rpm -qp --provides "$rpm" | tee provides.txt
@@ -1086,7 +1086,7 @@ jobs:
           # python3-plugin-hostd-client: the protocol's Python client, which tests/host_verbs_check.py imports
           dnf install -y --setopt=install_weak_deps=False plugin-db-devel plugin-hostd-protocol-devel python3-plugin-hostd-client
           scheme=$(printf '#include <plugin-db/pin.h>\nPHD_PIN_LAYOUT_SCHEME\n' | gcc $(pkg-config --cflags plugin-db) -E -P - | tail -n 1 | tr -d '"')
-          header=$(pkg-config --variable=includedir plugin-hostd-protocol)/plugin-hostd-protocol/plugin-hostd/plugin_hostd_protocol_host_verbs.h
+          header=$(pkg-config --variable=includedir plugin-hostd-protocol)/plugin-hostd-protocol/plugin-hostd-protocol/host_verbs.h
           test -f "$header"
           if unshare --user --map-root-user --net --pid --fork --mount-proc true; then
             PLUGIN_HOSTD_TESTS_LIB=/tmp/plugin-hostd/tests/lib OMX_CONTRACT_PATH=/usr/share/omx-contract/contract.d OMX_CLAP_HOST=/usr/bin/omx-clap-host PHD_PIN_LAYOUT_SCHEME=$scheme HOST_VERBS_HEADER=$header \
@@ -1281,11 +1281,11 @@ jobs:
           for deb in debs/libomx-clap1_*.deb debs/libomx-clap-dev_*.deb; do
             dpkg -I "$deb" | grep -E '^ Depends:.*omx-clap-contract \(= '
           done
-          grep -qx /usr/include/omx-clap-host/omx_clap_vocabulary.h dev-files.txt
-          grep -qx /usr/include/omx-clap-host/omx_param_units.h dev-files.txt
-          grep -qx /usr/include/omx-clap-host/omx_param_unit_ids.h dev-files.txt
-          grep -qx /usr/include/omx-clap-host/omx_param_scales.h dev-files.txt
-          grep -qx /usr/include/omx-clap-host/hosted_stage_limits.h dev-files.txt
+          grep -qx /usr/include/omx-clap/vocabulary.h dev-files.txt
+          grep -qx /usr/include/omx-clap/param_units.h dev-files.txt
+          grep -qx /usr/include/omx-clap/param_unit_ids.h dev-files.txt
+          grep -qx /usr/include/omx-clap/param_scales.h dev-files.txt
+          grep -qx /usr/include/omx-clap/hosted_stage_limits.h dev-files.txt
           # the hosting codes' TypeScript modules ship in the runtime package: a plugin-qualify-like consumer
           # reads them with no -dev installed, and the Debian file lists never name a path in both packages
           tsdir=$(pkg-config --variable=tsdir omx-clap)
@@ -1308,7 +1308,7 @@ jobs:
           dpkg -L libomx-clap-lv2-dev | tee lv2-files.txt
           grep -q '/libomx-clap-lv2\.a$' lv2-files.txt
           grep -q '/pkgconfig/omx-clap-lv2\.pc$' lv2-files.txt
-          grep -q '/usr/include/omx-clap-lv2/omx_clap_lv2\.h$' lv2-files.txt
+          grep -q '/usr/include/omx-clap/omx_clap_lv2\.h$' lv2-files.txt
           pkg-config --modversion omx-clap-lv2 | tee v.txt
           grep -qx "$(cat VERSION)" v.txt
           make build/lv2/omx-host-fixture.lv2/omx-host-fixture.so

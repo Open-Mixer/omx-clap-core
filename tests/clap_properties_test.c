@@ -20,8 +20,8 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "clap_host.h"
-#include "omx_clap_lv2.h"
+#include <omx-clap/host.h>
+#include <omx-clap/lv2.h>
 
 #define BLOCK 64u
 #define RATE 48000.0

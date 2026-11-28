@@ -41,10 +41,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "mod-host.h"
-#include "host-dispatch.h"
-#include "socket.h"
-#include "protocol.h"
+#include <plugin-hostd-protocol/mod-host.h>
+#include <plugin-hostd-protocol/host-dispatch.h>
+#include <plugin-hostd-protocol/socket.h>
+#include <plugin-hostd-protocol/commands.h>
 // hello, request tags and error words are the protocol library's from 0.3.0: protocol_add_hello() registers them
 #ifndef PROTOCOL_HELLO
 #error "plugin-hostd-protocol's hello (protocol_add_hello) not found: install plugin-hostd-protocol-devel"
@@ -58,11 +58,11 @@
 #include "host_verbs.h"
 // plugin-hostd's verbs this host answers (preset_list, preset_get, pin_layout, chain): their words and formats are the
 // protocol library's declaration
-#include <plugin-hostd/plugin_hostd_protocol_host_verbs.h>
-#include <plugin-hostd/plugin_hostd_protocol_vocabulary.h>
-#include <plugin-hostd/protocol.h>
-#include "utils.h"
-#include "clap_chain.h"
+#include <plugin-hostd-protocol/host_verbs.h>
+#include <plugin-hostd-protocol/vocabulary.h>
+#include <plugin-hostd-protocol/surface.h>
+#include <plugin-hostd-protocol/utils.h>
+#include <omx-clap/chain.h>
 #include "quiet_death.h"
 
 

@@ -34,9 +34,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../src/clap_host.h"
-#include <omxcontract/omx_contract_limits.h>
-#include <omxdsp/omxdsp_definitions.h>
+#include <omx-clap/host.h>
+#include <omx_contract.h>
+#include <omx-dsp/definitions.h>
 #include "test_util.h"
 
 #define EXT_ID  "org.omx-clap-host.test.ext"

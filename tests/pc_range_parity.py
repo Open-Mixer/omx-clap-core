@@ -60,7 +60,7 @@ def self_test():
         for line in found:
             print("     " + line)
         return 1
-    print("ok   the tree's installed omx-clap.pc names omx-contract and omxdsp with no version")
+    print("ok   the tree's installed omx-clap.pc names omx-contract and omx-dsp with no version")
     failed = 0
     for label, planted in (("a floor", "omx-contract >= 3.0.0"), ("a ceiling", "omx-contract < 4")):
         with tempfile.TemporaryDirectory() as tmp:
@@ -94,7 +94,7 @@ def main():
         print("FAIL " + line)
     if found:
         sys.exit(1)
-    print("ok   the installed omx-clap.pc names omx-contract and omxdsp with no version")
+    print("ok   the installed omx-clap.pc names omx-contract and omx-dsp with no version")
 
 
 if __name__ == "__main__":

@@ -81,11 +81,11 @@
 #include <lv2/time/time.h>
 #include <lv2/worker/worker.h>
 
-#include "hosted_stage.h"
-#include "omx_msgring.h"
+#include <omx-clap/hosted_stage.h>
+#include <omx-clap/msgring.h>
 #include "lv2_core_internal.h"
 #include "lv2_ll_midi.h"
-#include "abi_guard.h"
+#include <omx-clap/abi_guard.h>
 
 // the event and uri-map extensions are deprecated upstream, and the plugins written to them (ll-plugins) are hosted as
 // they are: their types are used here without the deprecation warning

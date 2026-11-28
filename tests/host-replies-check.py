@@ -52,7 +52,7 @@ PROTOCOL_OWNED = {
     'remotePages': 'include/host-dispatch.h (host_plugin_info_t.remote_pages, the count the dispatcher answers)',
     'remotePageGet': 'include/host-dispatch.h (host_remote_page_t, the fields the dispatcher writes)',
     'paramInfo': 'include/host-dispatch.h (host_param_info_t, the fields the dispatcher writes)',
-    'propertyList': 'include/plugin-hostd/protocol.h (PHD_REPLY_ARGS, which types property_info and property_get)',
+    'propertyList': 'include/plugin-hostd-protocol/surface.h (PHD_REPLY_ARGS, which types property_info and property_get)',
 }
 # this package's replies not typed yet, each with what it needs
 PENDING = {

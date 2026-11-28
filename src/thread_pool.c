@@ -49,7 +49,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "clap_host.h"
+#include <omx-clap/host.h>
 #include "thread_pool.h"
 
 

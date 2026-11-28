@@ -48,7 +48,7 @@
 #include <string.h>
 #include <clap/clap.h>
 
-#include "omx_clap_ext.h"
+#include <omx-clap/ext.h>
 
 #define ID_MOVER        "org.omx-clap-host.test.mover"
 #define MOVE_AT         8u

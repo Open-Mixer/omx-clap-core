@@ -53,8 +53,8 @@
               "kind": "constant",
               "status": "used",
               "by": [
-                "omx-clap-core:src/omx_clap_midi.h",
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/midi.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "omx-clap-core:src/clap_host.c"
               ]
             }
@@ -90,7 +90,7 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "omx-clap-core:lv2/clap/lv2_clap.c",
                 "omx-plugins:plugins/omx-test-sine-voice/omx_test_sine_voice_clap.c"
               ]
@@ -105,7 +105,7 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h"
+                "omx-clap-core:include/omx-clap/stage.h"
               ]
             }
           },
@@ -118,8 +118,8 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/omx_clap_midi.h",
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/midi.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ]
             }
@@ -133,8 +133,8 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/omx_clap_midi.h",
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/midi.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ]
             }
@@ -148,7 +148,7 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "omx-plugins:plugins/omx-test-sine-voice/omx_test_sine_voice_clap.c"
               ]
             }
@@ -162,7 +162,7 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "plugin-qualify:native/clap-qualify.c"
               ]
             }
@@ -176,8 +176,8 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/omx_clap_midi.h",
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/midi.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ]
             }
@@ -191,8 +191,8 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/omx_clap_midi.h",
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/midi.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ]
             }
@@ -206,7 +206,7 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host.h",
+                "omx-clap-core:include/omx-clap/host.h",
                 "omx-clap-core:src/clap_host.c"
               ]
             }
@@ -220,7 +220,7 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host.h",
+                "omx-clap-core:include/omx-clap/host.h",
                 "omx-clap-core:src/clap_host.c"
               ]
             }
@@ -234,7 +234,7 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host.h",
+                "omx-clap-core:include/omx-clap/host.h",
                 "omx-clap-core:src/clap_host.c"
               ]
             }
@@ -248,8 +248,8 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h",
-                "omx-clap-core:src/clap_host.h",
+                "omx-clap-core:include/omx-clap/stage.h",
+                "omx-clap-core:include/omx-clap/host.h",
                 "omx-clap-core:src/clap_host.c"
               ]
             }
@@ -263,7 +263,7 @@
               "kind": "event-type",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h"
+                "omx-clap-core:include/omx-clap/stage.h"
               ],
               "word": "needs.transport"
             }
@@ -277,7 +277,7 @@
               "kind": "enum-value",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h"
+                "omx-clap-core:include/omx-clap/stage.h"
               ]
             }
           },
@@ -312,7 +312,7 @@
               "kind": "enum-value",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "plugin-qualify:native/clap-qualify.c"
               ]
             }
@@ -326,7 +326,7 @@
               "kind": "enum-value",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "plugin-qualify:native/clap-qualify.c"
               ]
             }
@@ -363,7 +363,7 @@
               "status": "used",
               "by": [
                 "omx-clap-core:src/host_transport.h",
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ]
             }
@@ -378,7 +378,7 @@
               "status": "used",
               "by": [
                 "omx-clap-core:src/host_transport.h",
-                "omx-clap-core:src/clap_stage.h"
+                "omx-clap-core:include/omx-clap/stage.h"
               ]
             }
           },
@@ -392,8 +392,8 @@
               "status": "used",
               "by": [
                 "omx-clap-core:src/host_transport.h",
-                "omx-clap-core:src/clap_stage.h",
-                "omx-clap-core:src/clap_host.h"
+                "omx-clap-core:include/omx-clap/stage.h",
+                "omx-clap-core:include/omx-clap/host.h"
               ],
               "word": "needs.tempo"
             }
@@ -408,7 +408,7 @@
               "status": "used",
               "by": [
                 "omx-clap-core:src/host_transport.h",
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ]
             }
@@ -687,7 +687,7 @@
               "kind": "extension",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host_extensions.h",
+                "omx-clap-core:include/omx-clap/host_extensions.h",
                 "omx-clap-core:src/clap_host.c",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ],
@@ -1898,7 +1898,7 @@
               "kind": "extension",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host_extensions.h",
+                "omx-clap-core:include/omx-clap/host_extensions.h",
                 "omx-clap-core:src/clap_host.c",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ],
@@ -1926,7 +1926,7 @@
               "kind": "extension",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host_extensions.h",
+                "omx-clap-core:include/omx-clap/host_extensions.h",
                 "omx-clap-core:src/clap_host.c",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ]
@@ -2034,7 +2034,7 @@
               "kind": "extension",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host_extensions.h",
+                "omx-clap-core:include/omx-clap/host_extensions.h",
                 "omx-clap-core:src/clap_host.c"
               ]
             }
@@ -2060,7 +2060,7 @@
               "kind": "extension",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host_extensions.h",
+                "omx-clap-core:include/omx-clap/host_extensions.h",
                 "omx-clap-core:src/clap_host.c",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ],
@@ -2076,7 +2076,7 @@
               "kind": "note-dialect",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host.h",
+                "omx-clap-core:include/omx-clap/host.h",
                 "omx-clap-core:src/clap_host.c",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ],
@@ -2092,8 +2092,8 @@
               "kind": "note-dialect",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h",
-                "omx-clap-core:src/clap_host.h",
+                "omx-clap-core:include/omx-clap/stage.h",
+                "omx-clap-core:include/omx-clap/host.h",
                 "omx-clap-core:src/clap_host.c"
               ],
               "word": "dialects midi"
@@ -2108,8 +2108,8 @@
               "kind": "note-dialect",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h",
-                "omx-clap-core:src/clap_host.h",
+                "omx-clap-core:include/omx-clap/stage.h",
+                "omx-clap-core:include/omx-clap/host.h",
                 "omx-clap-core:src/clap_host.c"
               ],
               "word": "dialects midi2"
@@ -2124,8 +2124,8 @@
               "kind": "note-dialect",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_stage.h",
-                "omx-clap-core:src/clap_host.h",
+                "omx-clap-core:include/omx-clap/stage.h",
+                "omx-clap-core:include/omx-clap/host.h",
                 "omx-clap-core:src/clap_host.c"
               ],
               "word": "dialects midiMpe"
@@ -2140,7 +2140,7 @@
               "kind": "flag",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host.h",
+                "omx-clap-core:include/omx-clap/host.h",
                 "omx-clap-core:src/clap_host.c"
               ]
             }
@@ -2391,7 +2391,7 @@
               "by": [
                 "omx-clap-core:src/scan.c",
                 "omx-clap-core:src/param_contract.h",
-                "omx-clap-core:src/clap_host.h"
+                "omx-clap-core:include/omx-clap/host.h"
               ],
               "word": "kind choice"
             }
@@ -2422,7 +2422,7 @@
               "status": "used",
               "by": [
                 "omx-clap-core:src/scan.c",
-                "omx-clap-core:src/clap_host.h",
+                "omx-clap-core:include/omx-clap/host.h",
                 "omx-clap-core:src/clap_host.c"
               ]
             }
@@ -2525,7 +2525,7 @@
               "by": [
                 "omx-clap-core:src/scan.c",
                 "omx-clap-core:src/param_contract.h",
-                "omx-clap-core:src/omx_clap_ext.h"
+                "omx-clap-core:include/omx-clap/ext.h"
               ],
               "word": "scale stepped"
             }
@@ -2566,7 +2566,7 @@
               "kind": "flag",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host.h"
+                "omx-clap-core:include/omx-clap/host.h"
               ]
             }
           },
@@ -2602,7 +2602,7 @@
               "kind": "extension",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host_extensions.h",
+                "omx-clap-core:include/omx-clap/host_extensions.h",
                 "omx-clap-core:src/clap_host.c",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ]
@@ -2886,7 +2886,7 @@
               "kind": "extension",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host_extensions.h",
+                "omx-clap-core:include/omx-clap/host_extensions.h",
                 "omx-clap-core:src/clap_host.c",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ]
@@ -3206,7 +3206,7 @@
               "kind": "extension",
               "status": "used",
               "by": [
-                "omx-clap-core:src/clap_host_extensions.h",
+                "omx-clap-core:include/omx-clap/host_extensions.h",
                 "omx-clap-core:src/clap_host.c",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ]
@@ -3404,7 +3404,7 @@
               "status": "used",
               "by": [
                 "omx-clap-core:src/scan.c",
-                "omx-clap-core:src/clap_host_extensions.h",
+                "omx-clap-core:include/omx-clap/host_extensions.h",
                 "omx-clap-core:src/clap_host.c"
               ],
               "word": "instrument.voices"
@@ -3420,7 +3420,7 @@
               "status": "used",
               "by": [
                 "omx-clap-core:src/scan.c",
-                "omx-clap-core:src/clap_host.h"
+                "omx-clap-core:include/omx-clap/host.h"
               ]
             }
           }
@@ -3491,7 +3491,7 @@
               "kind": "factory",
               "status": "used",
               "by": [
-                "omx-clap-core:src/omx_clap_raw.h",
+                "omx-clap-core:include/omx-clap/raw.h",
                 "omx-clap-core:src/effects.c",
                 "omx-clap-core:src/clap_host.c"
               ]
@@ -4281,8 +4281,8 @@
               "kind": "process-status",
               "status": "used",
               "by": [
-                "omx-clap-core:src/hosted_stage.h",
-                "omx-clap-core:src/clap_stage.h",
+                "omx-clap-core:include/omx-clap/hosted_stage.h",
+                "omx-clap-core:include/omx-clap/stage.h",
                 "omx-clap-core:lv2/clap/lv2_clap.c"
               ]
             }
@@ -4330,8 +4330,8 @@
               "status": "used",
               "by": [
                 "omx-clap-core:src/effects.c",
-                "omx-clap-core:src/clap_meters.h",
-                "omx-clap-core:src/clap_host.h"
+                "omx-clap-core:include/omx-clap/meters.h",
+                "omx-clap-core:include/omx-clap/host.h"
               ]
             }
           },

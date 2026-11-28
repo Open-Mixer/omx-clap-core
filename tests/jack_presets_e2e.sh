@@ -14,7 +14,7 @@
 # FIXTURES:        the directory of fake_synth.clap (default tests/)
 # LV2_BUNDLES:     the directory holding omx-host-fixture.lv2, built (default build/lv2)
 # OMX_REPLY_HOST_NO_PARAM_CONTRACT_RESP: the resp of reply.host.no-param-contract, plugin-hostd-protocol's domain host,
-#                  read from its <plugin-hostd/plugin_hostd_protocol_vocabulary.h> by make test-jack-presets
+#                  read from its <plugin-hostd-protocol/vocabulary.h> by make test-jack-presets
 
 set -u
 : "${OMX_REPLY_HOST_NO_PARAM_CONTRACT_RESP:?}"

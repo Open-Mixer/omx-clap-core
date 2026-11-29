@@ -1428,6 +1428,7 @@ jobs:
       arm: false  # aarch64/arm64 build at release only
       # a dispatch off main (devel, a devel-wave head) builds against the staging channel, as the jobs above do (#234)
       staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
+      channel-level: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_CHANNEL || '' }}
 
 
   pr-fixes-issue:

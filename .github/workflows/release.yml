@@ -53,6 +53,10 @@ on:
         description: 'Packages other repositories release later in the same pass, space separated; empty reads .github/release-same-pass at the commit built'
         type: string
         default: ''
+      channel-level:
+        description: 'The wave a dry run reads (devel/<wave>), passed to the shared builds; empty on a push, which reads OMX_DEVEL_CHANNEL'
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -81,6 +85,7 @@ jobs:
     with:
       staged: ${{ inputs.staged == true }}
       staging: ${{ inputs.staging == true }}
+      channel-level: ${{ inputs.channel-level }}
       same-pass: ${{ needs.samepass.outputs.list }}
       package-name: omx-clap-host
       publish: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
@@ -94,6 +99,7 @@ jobs:
     with:
       staged: ${{ inputs.staged == true }}
       staging: ${{ inputs.staging == true }}
+      channel-level: ${{ inputs.channel-level }}
       same-pass: ${{ needs.samepass.outputs.list }}
       package-name: omx-clap-host
       publish: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}

@@ -85,7 +85,7 @@ jobs:
     with:
       staged: ${{ inputs.staged == true }}
       staging: ${{ inputs.staging == true }}
-      channel-level: ${{ inputs.channel-level || '' }}
+      channel-level: ${{ inputs.channel-level }}
       same-pass: ${{ needs.samepass.outputs.list }}
       package-name: omx-clap-host
       publish: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
@@ -99,7 +99,7 @@ jobs:
     with:
       staged: ${{ inputs.staged == true }}
       staging: ${{ inputs.staging == true }}
-      channel-level: ${{ inputs.channel-level || '' }}
+      channel-level: ${{ inputs.channel-level }}
       same-pass: ${{ needs.samepass.outputs.list }}
       package-name: omx-clap-host
       publish: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}

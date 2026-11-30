@@ -164,6 +164,7 @@ jobs:
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
           devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
       - name: omx-contract
         run: dnf builddep -y --setopt=install_weak_deps=False packaging/omx-clap-host.spec && dnf install -y --setopt=install_weak_deps=False omx-contract
       # an ordinary run builds against the channel: name where each omx package came from, refuse one from staging
@@ -288,6 +289,7 @@ jobs:
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
           devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
 
       - uses: actions/checkout@v4
 
@@ -780,6 +782,7 @@ jobs:
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
           devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
 
       - uses: actions/checkout@v4
 
@@ -859,6 +862,7 @@ jobs:
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
           devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
 
       - uses: actions/checkout@v4
 
@@ -906,6 +910,7 @@ jobs:
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
           devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
 
       - name: Fetch plugin-hostd
         run: |
@@ -950,7 +955,8 @@ jobs:
             rpm -qp --requires "$rpm" | tee requires.txt
             grep -q 'libplugin-hostd-protocol.so.0' requires.txt
             # the protocol by name and by its soname, generated: no typed floor, no ceiling (owner ruling 2026-11-24)
-            grep -qx 'plugin-hostd-protocol(x86-64)' requires.txt || grep -qx 'plugin-hostd-protocol' requires.txt
+            # by this cell's own arch (%{_isa}: (x86-64), (aarch-64)), never one cell's spelled out
+            grep -qx "plugin-hostd-protocol$(rpm --eval '%{_isa}')" requires.txt || grep -qx 'plugin-hostd-protocol' requires.txt
             ! grep -qE '^plugin-hostd-protocol[^ ]* [<>]' requires.txt
             grep -q 'libomx-clap.so.1' requires.txt
             grep -q 'omx-clap-libs.* = ' requires.txt
@@ -1210,6 +1216,7 @@ jobs:
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
           devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
 
       - name: Fetch plugin-hostd
         run: .github/plugin-hostd.sh /tmp/plugin-hostd
@@ -1428,6 +1435,7 @@ jobs:
       arm: false  # aarch64/arm64 build at release only
       # a dispatch off main (devel, a devel-wave head) builds against the staging channel, as the jobs above do (#234)
       staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
+      channel-level: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_CHANNEL || '' }}
 
 
   pr-fixes-issue:

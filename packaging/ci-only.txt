@@ -7,3 +7,4 @@
 # <package>    <why>
 omx-contract   make test-contract (the contract job) checks the installed contract directory with omx-contract's own tables
 mod-host       the reference arm of the LV2 identity, parity and jack tests (test, chain-host-sabotage), none in test-package
+python3-plugin-hostd-client   plugin-hostd-protocol's Python client: tests/host_verbs_check.py (test-host-verbs) and tests/parity_harness.py import it, none in test-package

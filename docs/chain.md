@@ -352,8 +352,8 @@ quarantined member that is not the head takes none of them, and the chain rejoin
   every one of them with dry cycles logged (1 to 188), none on the 13 identical runs; 0 of 20 since. A head's
   buffer-size callback still tries `g_chain_members` to walk its members (a size it cannot record then waits for
   `chain_members_reconcile`). The process callback takes no lock.
-- `make test-hostd-chain` (`tests/hostd_chain_e2e.sh`, plugin-hostd as the daemon and this host its CLAP worker): the
-  daemon's chain of three is one node; the middle member, `tests/fault-14.clap`, crashes the worker on a parameter
+- plugin-hostd's `tests/clap-host/hostd_chain_e2e.sh` (plugin-hostd as the daemon and the installed host its CLAP
+  worker, run in plugin-hostd's CI, the layer above this one): the daemon's chain of three is one node; the middle member, `tests/fault-14.clap`, crashes the worker on a parameter
   write; it is quarantined into a worker of its own and the other two rejoin in order, one node, their output bit for
   bit the two run one client each in that order; every recorder heard the source, so no identity is one of silence.
 - `make test-chain-identity` (`tests/chain_identity.sh`): the chain declared by the line against the same plugins one

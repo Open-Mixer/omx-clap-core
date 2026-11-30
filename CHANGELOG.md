@@ -19,9 +19,17 @@ Lines for the next release; the release moves them into debian/changelog and the
   (Breaks and Replaces libomx-clap1 << 0.37.0 for one release); the RPM omx-clap-libs keeps its name. A consumer built
   against .so.1 is not satisfied by 0.37.0: every consumer rebuilds (openmixer included, which links libomx-clap).
 
-- CI: a pull request into devel, and a dispatch off main, fetches plugin-hostd's devel (PLUGIN_HOSTD_BRANCH) and builds
-  against the staging channel in every job and the release dry run, the condition plugin-hostd's own ci.yml uses; the
-  staging-provenance guard allows a staged package under it alone (#234).
+- CI: a pull request into devel, and a dispatch off main, builds against the staging channel in every job and the
+  release dry run, the condition plugin-hostd's own ci.yml uses; the staging-provenance guard allows a staged package
+  under it alone (#234).
+- Nothing of plugin-hostd is fetched, built, sourced or run here any more, the layer above this one (#277: the fetch of
+  its tree made the n20 wave's build order a cycle with plugin-hostd#358). The end-to-end tests speak the line protocol
+  through tests/lib/protocol_client.sh, the protocol's own python3-plugin-hostd-client from a shell, never
+  plugin-hostd-tests' lib/protocol.sh; the pin and chain tests behind plugin-hostd's daemon (hostd_pin_e2e.sh,
+  hostd_chain_e2e.sh) moved to plugin-hostd, run there against the installed host, and omx-clap-host-tests installs the
+  fixtures they load (fake_state.clap, fault-0.clap, clap_layout_pin). .github/plugin-hostd.sh, PLUGIN_HOSTD_BRANCH,
+  PLUGIN_HOSTD_DIR, PLUGIN_HOSTD_TESTS_LIB, PLUGIN_HOSTD_VERBS_DIR, the hostd arm of the chain sabotage and the plugin-hostd
+  RPM and DEB builds of the package jobs are gone; make test-no-hostd-build-dep refuses each of them back.
 - omx-clap-scan reads a plugin's `clap.mini-curve-display/3`: the curve count and each curve's axis names, in `--json` (`curves`) and `--fields`, a count past 4096 refused whole; a panel display of source curve whose `curve_index` names no curve the plugin draws carries `curve: {refused: "no-such-curve", count}` (#244).
 - `org.openmixer.control-layout.draft/1`, the cut-down shape OpenMixer would propose to CLAP as `clap.control-layout/1`
   (sections, controls, displays; no family, roles, placement defaults, label keys or fingerprint), is declared in

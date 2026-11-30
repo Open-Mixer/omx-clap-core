@@ -4,8 +4,7 @@
 #
 # The sabotage of the host's chain guards (#104, docs/chain.md): each arm breaks one guard of src/effects.c, src/main.c
 # or src/clap_chain.c with one sed in a copy of the built tree, build/sabotage-chain-host-<arm>, rebuilds there only
-# what the broken source reaches, and runs make test-chain-host (or, with PLUGIN_HOSTD set, make test-hostd-chain for
-# the arm only the daemon shows) in that copy. The arm holds when the test goes red on the check that names the guard;
+# what the broken source reaches, and runs make test-chain-host in that copy. The arm holds when the test goes red on the check that names the guard;
 # an arm whose test stays green, goes red on something else, whose sed changed nothing, whose copy does not build, or
 # whose test is stopped twice at its bound fails the run. Each test runs in a PipeWire and a network of its own, so the
 # arms run side by side. Two controls run with them and must stay green: a copy with nothing broken (the copy and its
@@ -13,8 +12,7 @@
 # its run, so no arm waits out its bound on a dead host). Nothing outside build/*-chain-host-* is touched.
 #
 # CHAIN_SABOTAGE_PARALLEL: the arms run at once (default: the processors, at least 2); CHAIN_SABOTAGE_JOBS: make's
-# parallel jobs in each copy's rebuild (default 2); PLUGIN_HOSTD: the daemon, for the hostd arm (skipped, and said,
-# without it); CHAIN_SABOTAGE_ARMS: the arms, drills and controls to run, by name, space-separated (default every one);
+# parallel jobs in each copy's rebuild (default 2); CHAIN_SABOTAGE_ARMS: the arms, drills and controls to run, by name, space-separated (default every one);
 # CHAIN_SABOTAGE_ARM_SECONDS: how long one arm's test may run before it is stopped (default 300; an arm runs in about
 # two minutes): a stopped arm is tried once more, and a second stop fails it as hung
 
@@ -88,7 +86,7 @@ run() {
     ( name=$name; "$@" ) >"$verdicts/$(printf '%03d' "$order").$name" 2>&1 &
 }
 
-# arm <name> <file> <sed expression> <the FAIL line's text> [<make target>: test-chain-host, or test-hostd-chain]
+# arm <name> <file> <sed expression> <the FAIL line's text> [<make target>: test-chain-host]
 arm() { run "$1" arm_body "$@"; }
 arm_body() {
     local file=$2 expr=$3 fail=$4 target=${5:-test-chain-host} dir log rc
@@ -96,7 +94,7 @@ arm_body() {
     log=$dir.log
     copy "$dir" "$file" "$expr" || return
     rebuilt "$dir" "$log.build" omx-clap-host || return
-    bounded "$log" env -C "$dir" LD_LIBRARY_PATH="$dir" make "$target" PLUGIN_HOSTD="${PLUGIN_HOSTD:-}"
+    bounded "$log" env -C "$dir" LD_LIBRARY_PATH="$dir" make "$target"
     rc=$?
     if [ "$rc" -eq 0 ]; then
         echo "FAIL $name: survived, the test stays green with $file broken (log $log)"
@@ -295,13 +293,8 @@ drill rehead-head-stop src/effects.c '/^static int member_stop/,/^}/s/^    if ((
 drill stop-links src/effects.c '/^static int member_stop/,/^}/s/^    if ((ret = jack_deactivate(effect->jack_client)) != 0)$/    if ((ret = effect->instance == 14 ? -1 : jack_deactivate(effect->jack_client)) != 0)/' stop-links
 drill rehead-activate-links src/effects.c '/^static int client_take/,/^}/s/^    if (jack_activate(effect->jack_client) != 0)$/    if (effect->instance == 11 || jack_activate(effect->jack_client) != 0)/' rehead-activate-links
 
-# 11. behind the daemon the chain is one node because this host answers the line: refused instead
-if [ -n "${PLUGIN_HOSTD:-}" ]; then
-    arm hostd-line src/main.c 's/            resp = effects_chain(id, instances, n);/            resp = ERR_INVALID_OPERATION;/' \
-        'chain 5 is one node' test-hostd-chain
-else
-    echo "skip hostd-line: no PLUGIN_HOSTD"
-fi
+# (behind the daemon the chain is one node because this host answers the line: plugin-hostd's
+# tests/clap-host/hostd_chain_e2e.sh holds that against the installed host, from the layer above this one)
 
 wait
 cat "$verdicts"/*

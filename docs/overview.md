@@ -45,7 +45,7 @@ For your own program, install the `-devel` / `-dev` package and build with
 Status
 ------
 
-The latest release is packaged for Fedora 45 and Debian trixie. What
+The latest release is packaged for Fedora 45 (x86_64, aarch64) and Debian trixie (amd64, arm64). What
 the continuous integration runs on every push, and the packages it builds:
 
 - The plugin lifecycle and the scanner against fake plugins, including a plugin that crashes.

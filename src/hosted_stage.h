@@ -180,8 +180,39 @@ static inline void omx_hosted_count(_Atomic uint32_t *c, uint32_t by)
     atomic_store_explicit(c, atomic_load_explicit(c, memory_order_relaxed) + by, memory_order_relaxed);
 }
 
+/** 1 when every sample of the leg lies inside [-c, c] (a NaN does not): a read-only scan, nothing written. On the bits:
+ * |x| <= c exactly when the magnitude's bits are at most c's (a NaN's and an infinity's are above any finite c's), and
+ * both below 2^31, so c's bits less the sample's borrow into bit 31 for every sample outside. Integer and, sub and or in
+ * fixed runs of 16: an engine's -O2 vectorizes it. */
+static inline int omx_hosted_within(const float *b, uint32_t n, float c)
+{
+    enum { RUN = 16 };
+    uint32_t cb;
+    uint32_t out = 0;
+    uint32_t i = 0;
+    uint32_t j;
+
+    memcpy(&cb, &c, sizeof cb);
+    for (; i + RUN <= n; i += RUN)
+        for (j = 0; j < RUN; j++)
+        {
+            uint32_t u;
+            memcpy(&u, &b[i + j], sizeof u);
+            out |= cb - (u & 0x7fffffffu);
+        }
+    for (; i < n; i++)
+    {
+        uint32_t u;
+        memcpy(&u, &b[i], sizeof u);
+        out |= cb - (u & 0x7fffffffu);
+    }
+    return (out >> 31) == 0u;
+}
+
 /** Clamp one leg to the ceiling, returning how many samples it moved. Branch-free: fminf(fmaxf(x, -c), c) bit for bit
- * with no libm call a sample (a NaN, which the non-finite guard strikes first, reads a ceiling). Fixed runs of 16, which an engine's -O2 vectorizes. */
+ * with no libm call a sample (a NaN, which the non-finite guard strikes first, reads a ceiling). Fixed runs of 16, which an engine's -O2 vectorizes.
+ * A leg already inside the ceiling, every block of a sane plugin, is only read (omx_hosted_within): the clamp would
+ * write each sample back as it was and move none. */
 static inline uint32_t omx_hosted_clamp(float *b, uint32_t n)
 {
     enum { RUN = 16 };
@@ -191,6 +222,8 @@ static inline uint32_t omx_hosted_clamp(float *b, uint32_t n)
     uint32_t i = 0;
     uint32_t j;
 
+    if (omx_hosted_within(b, n, c))
+        return 0;
     for (; i + RUN <= n; i += RUN)
     {
         float *const run = b + i;

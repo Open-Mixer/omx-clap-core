@@ -406,6 +406,10 @@ static inline int omx_clap_block_silent(const float *l, const float *r, uint32_t
 }
 
 
+/** One parameter's contract as an instance keeps it (its symbol in a pool after the rows): libomx-clap's own, read
+ * through omx_clap_host_param_meaning. */
+struct omx_clap_contract_row;
+
 /** One hosted instance. Opaque to the RT except for `stage`, which the consumer's RT thread runs. */
 struct omx_clap_instance
 {
@@ -516,7 +520,7 @@ struct omx_clap_instance
 
     // the plugin's org.openmixer.param-contract/1 (ABI 0.10): read and checked at open and again after each params.rescan
     // (R3); read by the control thread only
-    omx_clap_param_contract_entry_t *contract;  ///< one entry per parameter by params index, NULL when uncontracted
+    struct omx_clap_contract_row *contract;  ///< one row per parameter by params index, each symbol at its length, NULL when uncontracted
     uint32_t contract_count;  ///< the entries, 0 when uncontracted
     uint32_t contract_version;  ///< the contract's version, 0 when uncontracted
     char contract_why[128];  ///< "" when contracted; "absent" with no extension; else the rule it broke and how

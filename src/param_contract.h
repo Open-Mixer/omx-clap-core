@@ -242,15 +242,25 @@ static int pc_symbol_ok(const char symbol[OMX_CLAP_PARAM_CONTRACT_SYMBOL_SIZE])
 ************************************************************************************************************************
 */
 
-/* the contract of one instance as the open read it: entries by clap.params index, the version, or why there is none.
- * The entries are one allocation whose tail, after the count of them, holds the fingerprint the host computed (64 hex
- * digits and a NUL): what a rescan's contract is held to (R3), kept with the entries so the instance needs no field of
- * its own for it. */
+/* the contract of one instance as the open read it: rows by clap.params index, the version, or why there is none.
+ * The rows are one allocation: the count of them, then the fingerprint the host computed (64 hex digits and a NUL),
+ * what a rescan's contract is held to (R3), then every symbol and its NUL, each row naming its own by offset. A symbol
+ * takes its length, not the 64 bytes an entry reserves: 193 rows of omx-strip are 7.3 KB, not 17 KB. */
 #define PC_FINGERPRINT_SIZE 65
+
+/* one parameter's contract as the instance keeps it: the entry the plugin gave, its symbol in the block's pool */
+struct omx_clap_contract_row
+{
+    clap_id param_id;  // the params id
+    uint32_t unit;  // an OMX_CLAP_PARAM_UNITS code
+    uint32_t scale;  // an OMX_CLAP_PARAM_SCALES code
+    uint32_t symbol_at;  // the symbol's offset in the pool after the fingerprint
+    double step;  // the plain-unit quantum
+};
 
 struct pc_contract
 {
-    omx_clap_param_contract_entry_t *entry;  // count of them, by the params index, then the fingerprint; NULL when uncontracted
+    struct omx_clap_contract_row *entry;  // count of them, by the params index, the fingerprint, the symbols; NULL when uncontracted
     uint32_t count;
     uint32_t version;
     char why[128];  // "" when contracted; "absent" with no extension; else the rule and what broke it
@@ -426,13 +436,20 @@ static int pc_read(struct pc_contract *c, struct omx_abi_guard *g, const clap_pl
         snprintf(c->why, sizeof(c->why), "R4 the fingerprint is %s", hex);
         goto out;
     }
-    c->entry = calloc(1, count * sizeof(*c->entry) + PC_FINGERPRINT_SIZE);
+    {
+        size_t pool = 0;
+
+        for (i = 0; i < count; i++)
+            pool += strlen(p[i].entry.symbol) + 1;  // R2 held each to the grammar, its NUL inside the 64 bytes
+        c->entry = calloc(1, count * sizeof(*c->entry) + PC_FINGERPRINT_SIZE + pool);
+    }
     if (!c->entry)
     {
         pc_refuse(c, "R1", "no memory for the entries", NULL);
         goto out;
     }
     // back in the params index order, which is how the instance asks
+    size_t used = 0;
     for (i = 0; i < count; i++)
     {
         clap_param_info_t info;
@@ -448,7 +465,14 @@ static int pc_read(struct pc_contract *c, struct omx_abi_guard *g, const clap_pl
         }
         for (j = 0; j < count; j++)
             if (p[j].info.id == info.id)
-                c->entry[i] = p[j].entry;
+            {
+                const omx_clap_param_contract_entry_t *e = &p[j].entry;
+                const size_t len = strlen(e->symbol) + 1;
+
+                c->entry[i] = (struct omx_clap_contract_row){ e->param_id, e->unit, e->scale, (uint32_t)used, e->step };
+                memcpy((char *)(c->entry + count) + PC_FINGERPRINT_SIZE + used, e->symbol, len);
+                used += len;
+            }
     }
     memcpy(c->entry + count, hex, PC_FINGERPRINT_SIZE);
     c->count = count;
@@ -460,7 +484,7 @@ out:
 }
 
 /* the fingerprint the host computed when `entry` (`count` of them, from pc_read) was read */
-static const char *pc_fingerprint_of(const omx_clap_param_contract_entry_t *entry, uint32_t count)
+static const char *pc_fingerprint_of(const struct omx_clap_contract_row *entry, uint32_t count)
 {
     return (const char *)(entry + count);
 }
@@ -468,21 +492,32 @@ static const char *pc_fingerprint_of(const omx_clap_param_contract_entry_t *entr
 /* R3: whether `now`, a contract read after params.rescan, is the one `entry` (`count` of them, at `version`) held: the
  * same version and the same fingerprint, which serialises every id, symbol, unit, scale, bound, step and flag. The name
  * and the module are display text, free to change. */
-static int pc_same(const struct pc_contract *now, const omx_clap_param_contract_entry_t *entry, uint32_t count, uint32_t version)
+static int pc_same(const struct pc_contract *now, const struct omx_clap_contract_row *entry, uint32_t count, uint32_t version)
 {
     return now->entry && entry && now->version == version && now->count == count
            && strcmp(pc_fingerprint_of(now->entry, now->count), pc_fingerprint_of(entry, count)) == 0;
 }
 
-/* the entry of `id`, or NULL for an uncontracted instance or an id the contract does not hold */
-static const omx_clap_param_contract_entry_t *pc_entry(const struct pc_contract *c, clap_id id)
+/* the entry of `id` into `*out`, the plugin's as it gave it: 0, or -1 for an uncontracted instance or an id the
+ * contract does not hold */
+static int pc_entry(const struct pc_contract *c, clap_id id, omx_clap_param_contract_entry_t *out)
 {
     uint32_t i;
 
     for (i = 0; c->entry && i < c->count; i++)
         if (c->entry[i].param_id == id)
-            return &c->entry[i];
-    return NULL;
+        {
+            const struct omx_clap_contract_row *r = &c->entry[i];
+
+            memset(out, 0, sizeof(*out));
+            out->param_id = r->param_id;
+            snprintf(out->symbol, sizeof(out->symbol), "%s", pc_fingerprint_of(c->entry, c->count) + PC_FINGERPRINT_SIZE + r->symbol_at);
+            out->unit = r->unit;
+            out->scale = r->scale;
+            out->step = r->step;
+            return 0;
+        }
+    return -1;
 }
 
 

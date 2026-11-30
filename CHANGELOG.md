@@ -11,6 +11,13 @@ Lines for the next release; the release moves them into debian/changelog and the
   per lane at 48, 96 and 192 kHz. `struct omx_clap_instance.contract` is now `struct omx_clap_contract_row *`, the
   library's own; `omx_clap_host_param_by_symbol` (new, OMX_CLAP_CORE_0.38) is how a host finds a parameter by its
   contract symbol, as mod-host's effects.c now does.
+- The output clamp only reads a leg already inside its ceiling (#283): one integer pass over the bits (|x| <= c
+  exactly when the magnitude's bits are at most c's; a NaN's and an infinity's are above), which -O2 vectorizes, and
+  the clamp's own pass only when a sample is past it. Bit-identical: tests/hosted_clamp_test adds legs inside the
+  ceiling (left as they were) and one sample past it or one NaN at every position of legs of 1 to 131 frames (clamped,
+  the rest untouched); with the scan answering "inside" always it goes red. tests/hosted_cost_bench, stereo:
+  0.931 -> 0.711 ns per sample (the clamp's share 0.366 -> 0.144). openmixer's default strip as one linked CLAP,
+  callgrind at 48 kHz / 128: 109 242 -> 108 354 Ir per lane-block.
 - The bypass dry-path delay copies blocks, not samples (#279): the ring holds a block of slack beyond the delay
   (frames + 1 + max_block), so a block is written whole and read whole, two copies per channel, where it was one sample
   and one modulo at a time on every block of every latent instance, bypassed or not. Bit-identical: the stage and host

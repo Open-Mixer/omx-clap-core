@@ -52,6 +52,41 @@ int main(void)
         printf("FAIL moved %u, want %u\n", moved, want);
         fail++;
     }
+    // the in-range scan: a leg inside the ceiling is left as it was, bit for bit, and moves none; one sample past it (or
+    // one NaN) anywhere, in a run of 16 or in the tail, sends the whole leg through the clamp
+    const uint32_t lens[] = {1u, 15u, 16u, 17u, 128u, 131u};
+    for (uint32_t li = 0; li < sizeof lens / sizeof lens[0]; li++)
+    {
+        const uint32_t n = lens[li];
+        const float inside[8] = {0.0f, -0.0f, c, -c, nextafterf(c, 0.0f), nextafterf(-c, 0.0f), 1.0f, -1e-42f};
+        for (uint32_t i = 0; i < n; i++)
+        {
+            seed = seed * 1664525u + 1013904223u;
+            in[i] = inside[i % 8u] * ((float)(seed >> 8) / 16777216.0f);    // inside [-c, c], the ceilings themselves too
+            if (i % 5u == 0u)
+                in[i] = inside[(i / 5u) % 8u];
+        }
+        memcpy(b, in, n * sizeof(float));
+        if (omx_hosted_clamp(b, n) != 0u || memcmp(b, in, n * sizeof(float)) != 0)
+        {
+            printf("FAIL a leg of %u inside the ceiling was moved\n", n);
+            fail++;
+        }
+        const float past[] = {nextafterf(c, INFINITY), nextafterf(-c, -INFINITY), INFINITY, NAN};
+        for (uint32_t at = 0; at < n; at++)
+            for (uint32_t k = 0; k < 4u; k++)
+            {
+                memcpy(b, in, n * sizeof(float));
+                b[at] = past[k];
+                const uint32_t m = omx_hosted_clamp(b, n);
+                if (m != (k < 3u ? 1u : 0u) || fabsf(b[at]) != c || memcmp(b, in, at * sizeof(float)) != 0 ||
+                    memcmp(b + at + 1, in + at + 1, (n - at - 1) * sizeof(float)) != 0)
+                {
+                    printf("FAIL leg of %u, %a at %u: moved %u, now %a\n", n, (double)past[k], at, m, (double)b[at]);
+                    fail++;
+                }
+            }
+    }
     printf("hosted_clamp: %u samples, %u moved, %u failures\n", N, moved, fail);
     return fail ? 1 : 0;
 }

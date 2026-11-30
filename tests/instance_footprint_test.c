@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com> */
 /*
  * instance_footprint_test.c: an instance holds what its plugin declares (omx-clap-core#277). The heap an instance takes
  * is measured, not its struct's size guessed: the test defines the whole malloc family, so every allocation the core
@@ -20,8 +21,6 @@
  *
  * make test-footprint runs it, then builds the core with OMX_CLAP_SABOTAGE_FIXED_CAPACITY (every instance sized to the
  * limits again, as before #277) and requires the same test to fail.
- *
- * Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
  */
 
 #include <malloc.h>

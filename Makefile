@@ -554,7 +554,7 @@ docs-site: docs
 	cp docs/*.md $(DOCS_OUT)/docs/
 
 clean:
-	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan
+	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/instance_footprint_test tests/instance_footprint_sabotage tests/instance_footprint_sabotage.log tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan
 
 -include $(wildcard src/*.d lv2/*/*.d)
 
@@ -758,9 +758,28 @@ test-verbs-source:
 	bash tests/host-verbs-check.sh --protocol-domain $(PROTOCOL_DOMAIN)/plugin-hostd-protocol.json --self-test
 	python3 -I tests/host-replies-check.py --table $(PROTOCOL_TABLE) --verbs $(PROTOCOL_DOMAIN)/plugin-hostd-protocol.json --self-test
 
+# an instance holds what its plugin declares (#277): the heap of a 2-in/2-out instance with no note port is bounded, an
+# auxiliary port or a note input adds its own storage only, the 64x64 limits still open, and the RT allocates nothing
+# (tests/instance_footprint_test.c defines the malloc family, so the core's and the plugin's allocations are counted).
+# The sabotage arm builds the same core with OMX_CLAP_SABOTAGE_FIXED_CAPACITY, every instance sized to the limits as
+# before #277, and requires the test to fail
+FOOTPRINT_BUILD = $(CC) -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror -rdynamic \
+	-DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u
+tests/instance_footprint_test: tests/instance_footprint_test.c $(CORE_SRC) $(CORE_HEADERS) src/abi_guard.S
+	$(FOOTPRINT_BUILD) -o $@ $< $(CORE_SRC) src/abi_guard.S $(CRYPTO_LIBS) -ldl -lpthread -lm
+tests/instance_footprint_sabotage: tests/instance_footprint_test.c $(CORE_SRC) $(CORE_HEADERS) src/abi_guard.S
+	$(FOOTPRINT_BUILD) -DOMX_CLAP_SABOTAGE_FIXED_CAPACITY -o $@ $< $(CORE_SRC) src/abi_guard.S $(CRYPTO_LIBS) -ldl -lpthread -lm
+.PHONY: test-footprint
+test-footprint: tests/instance_footprint_test tests/instance_footprint_sabotage tests/fake.clap
+	./tests/instance_footprint_test $(abspath tests/fake.clap)
+	@if ./tests/instance_footprint_sabotage $(abspath tests/fake.clap) > tests/instance_footprint_sabotage.log 2>&1; then \
+	  echo "FAIL the sabotage arm, every instance sized to the 64x64 limits, passed the footprint test"; exit 1; \
+	else grep '^FAIL' tests/instance_footprint_sabotage.log; echo "ok   the sabotage arm (fixed 64x64 capacity) fails the footprint test"; fi
+
 # the stage against fake plugins at six rates, and the core over the fault fixtures and fakes: the witness, the guard
 # page, the audio role on a split, the whole roster and the tempo. clap_core_test also opens tests/fake.clap (its
 # configs), so test-stage depends on it
+test-stage: test-footprint
 test-stage: tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test fixtures tests/fake.clap
 	bash tests/dialect_doc_check.sh
 	bash tests/dialect_doc_check.sh --self-test

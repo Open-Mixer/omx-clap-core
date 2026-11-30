@@ -305,7 +305,7 @@ static inline struct omx_abi_guard *omx_clap_stage_guard(const struct omx_clap_s
 struct omx_clap_bypass_delay
 {
     float *ring;        ///< `channels` rings of `cap` frames each, back to back; NULL while unarmed
-    uint32_t cap;       ///< frames each channel's ring holds, the delay plus one; 0 unarmed
+    uint32_t cap;       ///< frames each channel's ring holds: the delay plus one plus the slack (a block); 0 unarmed
     uint32_t channels;  ///< channels the ring is sized for (the main output's)
     uint32_t frames;    ///< the delay applied, the latency last published; < cap
     uint32_t pos;       ///< RT-owned: the next write slot, shared by every channel's ring
@@ -343,22 +343,38 @@ static inline size_t omx_clap_bypass_delay_floats(uint32_t channels, uint32_t fr
 }
 
 /**
+ * The floats a ring with `slack` frames beyond the delay holds (#279): a block of up to `slack` frames is then written
+ * whole and read whole, two copies per channel, because its writes cannot reach a sample its reads still need.
+ */
+static inline size_t omx_clap_bypass_delay_floats_slack(uint32_t channels, uint32_t frames, uint32_t slack)
+{
+    return frames && channels ? (size_t)(frames + 1u + slack) * channels : 0u;
+}
+
+/**
  * Control thread, holding the audio role: arm the delay on `ring`, omx_clap_bypass_delay_floats(channels, frames)
  * zeroed floats the caller allocated, or disarm it with NULL. Returns the ring it held, which the caller frees once it
  * has released the role. Allocates and frees nothing.
  */
-static inline float *omx_clap_bypass_delay_set(struct omx_clap_bypass_delay *d, float *ring, uint32_t channels, uint32_t frames)
+static inline float *omx_clap_bypass_delay_set_slack(struct omx_clap_bypass_delay *d, float *ring, uint32_t channels, uint32_t frames,
+                                                      uint32_t slack)
 {
     float *const old = d->ring;
     const int armed = ring != NULL && omx_clap_bypass_delay_floats(channels, frames) != 0u;
 
     d->ring = armed ? ring : NULL;
-    d->cap = armed ? frames + 1u : 0u;
+    d->cap = armed ? frames + 1u + slack : 0u;
     d->channels = armed ? channels : 0u;
     d->frames = armed ? frames : 0u;
     d->pos = 0u;
     d->lagged = 0u;
     return old;
+}
+
+/** omx_clap_bypass_delay_set_slack with no slack: a ring of the delay plus one, as before #280. */
+static inline float *omx_clap_bypass_delay_set(struct omx_clap_bypass_delay *d, float *ring, uint32_t channels, uint32_t frames)
+{
+    return omx_clap_bypass_delay_set_slack(d, ring, channels, frames, 0u);
 }
 
 /**
@@ -2116,6 +2132,40 @@ static inline void omx_clap_ports_dry(const float *const *ins, uint32_t n_in, fl
  * unarmed (no latency published, or arm_bypass_delay's allocation failed) and for a stage of its own, which has none. `ins[c] == outs[c]` (an in-place lane) is
  * safe: the sample is read into a local before the ring it feeds is written.
  */
+/**
+ * RT: the ring's block moves, each at most two memcpy/memset segments around the ring's end (#279): `n` samples of
+ * `in` (silence for NULL) written from `pos`, and `n` samples read from `from` onto `out`. The same samples, in the
+ * same places, as the per-sample walk they replace: the ring is a plain array and a write and a read never meet
+ * inside one block (the read trails the write by `delay` < cap), so the order of the copies cannot change a value.
+ */
+static inline void omx_clap_ring_write(float *ring, uint32_t cap, uint32_t pos, const float *in, uint32_t n)
+{
+    while (n > 0u)
+    {
+        const uint32_t k = cap - pos < n ? cap - pos : n;
+
+        if (in)
+            memcpy(ring + pos, in, k * sizeof(float)), in += k;
+        else
+            memset(ring + pos, 0, k * sizeof(float));
+        n -= k;
+        pos = pos + k == cap ? 0u : pos + k;
+    }
+}
+
+static inline void omx_clap_ring_read(const float *ring, uint32_t cap, uint32_t from, float *out, uint32_t n)
+{
+    while (n > 0u)
+    {
+        const uint32_t k = cap - from < n ? cap - from : n;
+
+        memcpy(out, ring + from, k * sizeof(float));
+        out += k;
+        n -= k;
+        from = from + k == cap ? 0u : from + k;
+    }
+}
+
 static inline void omx_clap_bypass_dry(struct omx_clap_stage *s, const float *const *ins, uint32_t n_in, float *const *outs, uint32_t n_out, uint32_t n)
 {
     struct omx_clap_bypass_delay *const d = omx_clap_stage_bypass_delay(s);
@@ -2131,19 +2181,48 @@ static inline void omx_clap_bypass_dry(struct omx_clap_stage *s, const float *co
     for (c = 0; c < n_out && c < d->channels; c++)
     {
         float *const ring = d->ring + (size_t)c * cap;
-        const float *const in = n_in == 0 ? NULL : ins[c < n_in ? c : n_in - 1];
-        uint32_t p = pos, i;
+        const float *in = n_in == 0 ? NULL : ins[c < n_in ? c : n_in - 1];
+        float *const out = outs[c];
+        uint32_t done = 0u;
 
-        for (i = 0; i < n; i++)
+        if (n <= cap - delay - 1u)     // the slack holds the block: write it whole, then read it whole, `delay` behind
         {
-            const float x = in ? in[i] : 0.0f;
-            uint32_t read = p + cap - delay;
+            const uint32_t from = pos + cap - delay >= cap ? pos - delay : pos + cap - delay;
 
-            if (read >= cap)
-                read -= cap;
-            outs[c][i] = ring[read];
-            ring[p] = x;
-            p = (p + 1u == cap) ? 0u : p + 1u;
+            omx_clap_ring_write(ring, cap, pos, in, n);
+            omx_clap_ring_read(ring, cap, from, out, n);
+            continue;
+        }
+        // The block in pieces no longer than the delay: a piece's reads (`delay` behind its writes) then never reach
+        // a sample the same piece writes, so read-then-write per piece is the per-sample walk's order, and an
+        // in-place lane (`in == out`) reads each input before it is overwritten by the copy of the ring.
+        while (done < n)
+        {
+            const uint32_t step = delay == 0u ? n - done : (n - done < delay ? n - done : delay);
+            const uint32_t p = (uint32_t)(((uint64_t)pos + done) % cap);
+            const uint32_t from = p + cap - delay >= cap ? p - delay : p + cap - delay;
+            float held[256];
+            const float *src = in ? in + done : NULL;
+
+            if (src && src == out + done)     // in place: keep the input this piece writes into the ring
+            {
+                uint32_t k;
+
+                for (k = 0; k < step; k += 256u)
+                {
+                    const uint32_t m = step - k < 256u ? step - k : 256u;
+
+                    memcpy(held, src + k, m * sizeof(float));
+                    omx_clap_ring_read(ring, cap, (uint32_t)(((uint64_t)from + k) % cap), out + done + k, m);
+                    omx_clap_ring_write(ring, cap, (uint32_t)(((uint64_t)p + k) % cap), held, m);
+                }
+            }
+            else
+            {
+                omx_clap_ring_read(ring, cap, from, out + done, step);
+                omx_clap_ring_write(ring, cap, p, src, step);
+            }
+            done += step;
         }
     }
     for (; c < n_out; c++)     // a channel the ring was not sized for passes undelayed rather than unwritten
@@ -2176,15 +2255,9 @@ static inline void omx_clap_bypass_feed(struct omx_clap_stage *s, const float *c
     pos = d->pos;
     for (c = 0; c < n_out && c < d->channels; c++)
     {
-        float *const ring = d->ring + (size_t)c * cap;
         const float *const in = n_in == 0 ? NULL : ins[c < n_in ? c : n_in - 1];
-        uint32_t p = pos, i;
 
-        for (i = 0; i < n; i++)
-        {
-            ring[p] = in ? in[i] : 0.0f;
-            p = (p + 1u == cap) ? 0u : p + 1u;
-        }
+        omx_clap_ring_write(d->ring + (size_t)c * cap, cap, pos, in, n);
     }
     d->pos = (uint32_t)(((uint64_t)pos + n) % cap);
     d->lagged = 0u;

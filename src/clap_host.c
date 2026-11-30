@@ -2373,16 +2373,16 @@ static void arm_bypass_delay(struct omx_clap_instance *in, uint32_t frames)
     struct omx_clap_bypass_delay *const d = &in->bypass_delay;
     // a ring for each leg of the two-leg lane too, which a mono main output still feeds both of
     const uint32_t channels = in->main_out.channels > 2u ? in->main_out.channels : 2u;
-    const size_t floats = omx_clap_bypass_delay_floats(channels, frames);
+    const size_t floats = omx_clap_bypass_delay_floats_slack(channels, frames, in->max_block);
     struct omx_clap_role role;
     float *ring = NULL, *old;
 
-    if (floats ? frames == d->frames && channels == d->channels : d->ring == NULL)
+    if (floats ? frames == d->frames && channels == d->channels && d->cap == frames + 1u + in->max_block : d->ring == NULL)
         return;     // the ring already serves this latency: nothing to rearm
     if (floats && !(ring = calloc(floats, sizeof(float))))
         return;
     omx_clap_host_take_role(in, &role);
-    old = omx_clap_bypass_delay_set(d, ring, channels, frames);
+    old = omx_clap_bypass_delay_set_slack(d, ring, channels, frames, in->max_block);
     omx_clap_host_release_role(in, &role, role.state);
     free(old);
 }

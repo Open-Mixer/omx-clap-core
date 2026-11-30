@@ -4,6 +4,13 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- The bypass dry-path delay copies blocks, not samples (#279): the ring holds a block of slack beyond the delay
+  (frames + 1 + max_block), so a block is written whole and read whole, two copies per channel, where it was one sample
+  and one modulo at a time on every block of every latent instance, bypassed or not. Bit-identical: the stage and host
+  tests' alignment arms hold, and go red with the read moved one frame. openmixer's default strip (native stages + the
+  11 included FX bypassed), callgrind at 48 kHz / 128: 121 597 -> 107 836 Ir per lane-block (-11 %), +3 KB of ring per
+  lane. A block longer than the slack runs in pieces no longer than the delay. `omx_clap_bypass_delay_set_slack`,
+  `omx_clap_bypass_delay_floats_slack`; `omx_clap_bypass_delay_set` is the no-slack form.
 - An instance holds what its plugin declares (#277, ABI 23): the auxiliary ports of each side, their channels, the note
   input's block storage and ids, the note output's ring and the meter declarations are sized from the plugin's own
   description, at open, never to the limits (64 auxiliary ports of 64 channels a side, a note input every plugin may

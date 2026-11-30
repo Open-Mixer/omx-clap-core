@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
-# No test or bench writes a NUL-ended command by hand: the line protocol's client is plugin-hostd-tests' lib/protocol.sh
-# in shell and plugin_hostd_client in Python, not a send() of a script's own. A copy of the shell form
+# No test or bench writes a NUL-ended command by hand: the line protocol's client is plugin_hostd_client, reached from a
+# shell through tests/lib/protocol_client.sh, not a send() of a script's own. A copy of the shell form
 # (printf '%s\0' ... >&<fd>) or of the Python form (sendall(<line>.encode() + b'\0')) is red; the check proves it can
 # see one by running on a copy first.
 # The Python client is the protocol's owner's: python3-plugin-hostd-client (plugin-hostd-protocol's clients/python), the
@@ -23,9 +23,10 @@ scan() {
     grep -rEn --include='*.sh' --exclude=protocol_client_check.sh -e "$shell_copy" "$@" ; grep -rEn --include='*.py' -e "$py_copy" "$@"
 }
 
-# every .py that reads the Python client from plugin-hostd's tree, by file:line
+# every .py that reads the Python client from plugin-hostd's tree, by file:line (no_hostd_build_dep.py names the pattern
+# to refuse it)
 stale() {
-    grep -rEn --include='*.py' -e "PLUGIN_HOSTD_TESTS_LIB|'plugin-hostd', 'tests', 'lib'|plugin-hostd/tests/lib" "$@"
+    grep -rEn --include='*.py' --exclude=no_hostd_build_dep.py -e "PLUGIN_HOSTD_TESTS_LIB|'plugin-hostd', 'tests', 'lib'|plugin-hostd/tests/lib" "$@"
 }
 
 # every .py that imports the client with no sys.dont_write_bytecode = True above the import, by file:line
@@ -52,7 +53,7 @@ printf '%s\n' "import os, sys" "sys.path.insert(0, os.environ.get('PLUGIN_HOSTD_
 [ $# -gt 0 ] || set -- "$here" "$here/../bench"
 found=$(scan "$@")
 if [ -n "$found" ]; then
-    echo "a hand-written NUL-framed send: source lib/protocol.sh or import plugin_hostd_client instead" >&2
+    echo "a hand-written NUL-framed send: source tests/lib/protocol_client.sh or import plugin_hostd_client instead" >&2
     echo "$found" >&2
     exit 1
 fi

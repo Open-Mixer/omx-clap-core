@@ -17,7 +17,7 @@
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
-. "${PLUGIN_HOSTD_TESTS_LIB:-$here/../../plugin-hostd/tests/lib}/protocol.sh"
+. "$here/lib/protocol_client.sh"
 root=$(dirname "$here")
 # the refusal's number is plugin-hostd-protocol's vocabulary (ruling R5: the host words are that package's), as the
 # compiler reads it (make test-jack-synth passes it), never a literal of this script

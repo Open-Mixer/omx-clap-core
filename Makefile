@@ -55,15 +55,11 @@ endif
 PIN_CFLAGS = $(shell $(PKG_CONFIG) --cflags plugin-db)
 PIN_LIBS = $(shell $(PKG_CONFIG) --libs plugin-db)
 
-# a plugin-hostd checkout: the daemon and the clients the end-to-end tests run behind, at test time only. Nothing is
-# built from it (make test-no-hostd-build-dep)
-PLUGIN_HOSTD_DIR ?= ../plugin-hostd
-
-# plugin-hostd-tests' shell client of the protocol (lib/protocol.sh), which every e2e test and bench sources: the
-# checkout's, else the installed package's. The Python client is the protocol's own, python3-plugin-hostd-client, or the
-# clients/python of the PROTOCOL_DIR checkout (tests/protocol_client_check.sh)
-PLUGIN_HOSTD_TESTS_LIB ?= $(firstword $(wildcard $(PLUGIN_HOSTD_DIR)/tests/lib) /usr/libexec/plugin-hostd/tests/lib)
-export PLUGIN_HOSTD_TESTS_LIB
+# nothing of plugin-hostd is built, sourced or run here (make test-no-hostd-build-dep): it is the layer above this one.
+# The line protocol's client, which every e2e test and bench speaks through, is the protocol's own, python3-plugin-hostd-client,
+# or the clients/python of the PROTOCOL_DIR checkout; the shell reaches it through tests/lib/protocol_client.sh
+# (tests/protocol_client_check.sh). The tests that run behind plugin-hostd's daemon are plugin-hostd's, run there against
+# the installed omx-clap-host and omx-clap-host-tests.
 
 # CLAP headers: pkg-config when clap-devel is installed, CLAP_CFLAGS=-I<dir> otherwise
 CLAP_CFLAGS ?= $(shell $(PKG_CONFIG) --cflags clap 2>/dev/null)
@@ -140,12 +136,6 @@ LIBS = $(JACK_LIBS) -ldl -lpthread -lm
 
 # include paths
 INCS = $(CRYPTO_CFLAGS) $(PROTOCOL_CFLAGS) $(PIN_CFLAGS) $(CLAP_CFLAGS) $(JACK_CFLAGS)
-# plugin-hostd's include tree searched after every other, for its verb declarations alone (preset_list and preset_get,
-# which plugin-hostd 0.13 and later install): a build behind an older plugin-hostd still answers them
-PLUGIN_HOSTD_VERBS_DIR ?=
-ifneq ($(PLUGIN_HOSTD_VERBS_DIR),)
-INCS += -idirafter $(PLUGIN_HOSTD_VERBS_DIR)
-endif
 
 LDFLAGS += -Wl,--no-undefined
 
@@ -286,7 +276,7 @@ UDEVDIR = $(PREFIX)/lib/udev/rules.d
 # the test fixtures, in a directory of their own so no plugin scanner finds them
 TESTDIR = $(LIBEXECDIR)/$(PROG)/tests
 TEST_FIXTURES = tests/fake.clap tests/fake_compressor.clap tests/fault-14.clap tests/jack_meter_source tests/jack_identity \
-    tests/socket_conformance.py
+    tests/socket_conformance.py tests/fake_state.clap tests/fault-0.clap tests/clap_layout_pin
 
 # the library, its headers, the pkg-config file and the export list: what a program that hosts CLAP plugins builds against
 install-lib: $(CORE_SO) install-pc
@@ -329,8 +319,9 @@ install-lv2: $(LV2_LIB)
 	chmod 644 $(DESTDIR)$(LIBDIR)/pkgconfig/omx-clap-lv2.pc
 
 # the fixtures a program that drives the worker tests itself against: a plugin that reads clap.track-info, a compressor
-# that reports meters, a gain that aborts on a write of 0.9 or more (a chain's culprit), a constant jack source, and a
-# feeder that plays one noise into up to six effects and records each from the same cycles
+# that reports meters, a gain that aborts on a write of 0.9 or more (a chain's culprit), a -20 dB pad, a plugin that keeps
+# a state, a constant jack source, a feeder that plays one noise into up to six effects and records each from the same
+# cycles, and the layout pin of a plugin as pin_set carries it (plugin-hostd's pin and chain tests behind its daemon)
 install-tests: $(TEST_FIXTURES)
 	install -d $(DESTDIR)$(TESTDIR)
 	install -m 755 $(TEST_FIXTURES) $(DESTDIR)$(TESTDIR)/
@@ -554,7 +545,7 @@ docs-site: docs
 	cp docs/*.md $(DOCS_OUT)/docs/
 
 clean:
-	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan
+	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/instance_footprint_test tests/instance_footprint_sabotage tests/instance_footprint_sabotage.log tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan
 
 -include $(wildcard src/*.d lv2/*/*.d)
 
@@ -696,11 +687,6 @@ test-no-backcompat:
 
 # a development package's lib*.so is a symlink to the shared library another package ships: each one depends on that
 # package, deb and rpm, or a machine with the development package alone links nothing (#96)
-# plugin-hostd is taken at a release tag or a branch by name, never a commit (tests/plugin_hostd_ref_test.sh)
-.PHONY: test-plugin-hostd-ref
-test-plugin-hostd-ref:
-	sh tests/plugin_hostd_ref_test.sh
-
 .PHONY: test-dev-so-runtime-dep
 test-dev-so-runtime-dep:
 	python3 tests/dev_so_runtime_dep.py --self-test
@@ -722,7 +708,7 @@ test-install-contract-probe:
 
 test: test-no-backcompat test-bench-jalv-cwd
 test: test-no-upward-deps test-no-floors test-install-contract-probe test-no-hostd-build-dep test-dev-so-runtime-dep test-pc-range-parity test-identity-align
-test-fake: test-clap-inventory test-plugin-hostd-ref
+test-fake: test-clap-inventory
 test-fake: test-no-upward-deps test-no-floors test-install-contract-probe test-no-hostd-build-dep test-dev-so-runtime-dep test-pc-range-parity test-identity-align
 test-fake: test-no-backcompat
 test-fake: test-hosted-clamp test-codes test-scan-json tests/clap_state_busy_test tests/fake_state.clap tests/clap_host_test tests/idle_hold_test tests/fake.clap tests/fake_synth.clap tests/fake_mover.clap tests/fault-17.clap test-scan-fake test-core test-stage test-msgring test-transport test-raw test-quiet-death test-xrun-report test-lv2-locate test-param-contract test-preset-file test-host-transport test-chain tests/clap_ext_test tests/fake_ext.clap tests/clap_unoffered_test tests/resource_hints_test tests/fake_panel.clap test-thread-pool test-panel-words
@@ -758,9 +744,28 @@ test-verbs-source:
 	bash tests/host-verbs-check.sh --protocol-domain $(PROTOCOL_DOMAIN)/plugin-hostd-protocol.json --self-test
 	python3 -I tests/host-replies-check.py --table $(PROTOCOL_TABLE) --verbs $(PROTOCOL_DOMAIN)/plugin-hostd-protocol.json --self-test
 
+# an instance holds what its plugin declares (#277): the heap of a 2-in/2-out instance with no note port is bounded, an
+# auxiliary port or a note input adds its own storage only, the 64x64 limits still open, and the RT allocates nothing
+# (tests/instance_footprint_test.c defines the malloc family, so the core's and the plugin's allocations are counted).
+# The sabotage arm builds the same core with OMX_CLAP_SABOTAGE_FIXED_CAPACITY, every instance sized to the limits as
+# before #277, and requires the test to fail
+FOOTPRINT_BUILD = $(CC) -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) -O2 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror -rdynamic \
+	-DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u
+tests/instance_footprint_test: tests/instance_footprint_test.c $(CORE_SRC) $(CORE_HEADERS) src/abi_guard.S
+	$(FOOTPRINT_BUILD) -o $@ $< $(CORE_SRC) src/abi_guard.S $(CRYPTO_LIBS) -ldl -lpthread -lm
+tests/instance_footprint_sabotage: tests/instance_footprint_test.c $(CORE_SRC) $(CORE_HEADERS) src/abi_guard.S
+	$(FOOTPRINT_BUILD) -DOMX_CLAP_SABOTAGE_FIXED_CAPACITY -o $@ $< $(CORE_SRC) src/abi_guard.S $(CRYPTO_LIBS) -ldl -lpthread -lm
+.PHONY: test-footprint
+test-footprint: tests/instance_footprint_test tests/instance_footprint_sabotage tests/fake.clap
+	./tests/instance_footprint_test $(abspath tests/fake.clap)
+	@if ./tests/instance_footprint_sabotage $(abspath tests/fake.clap) > tests/instance_footprint_sabotage.log 2>&1; then \
+	  echo "FAIL the sabotage arm, every instance sized to the 64x64 limits, passed the footprint test"; exit 1; \
+	else grep '^FAIL' tests/instance_footprint_sabotage.log; echo "ok   the sabotage arm (fixed 64x64 capacity) fails the footprint test"; fi
+
 # the stage against fake plugins at six rates, and the core over the fault fixtures and fakes: the witness, the guard
 # page, the audio role on a split, the whole roster and the tempo. clap_core_test also opens tests/fake.clap (its
 # configs), so test-stage depends on it
+test-stage: test-footprint
 test-stage: tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test fixtures tests/fake.clap
 	bash tests/dialect_doc_check.sh
 	bash tests/dialect_doc_check.sh --self-test
@@ -1551,16 +1556,9 @@ test-jack-params-ready-sabotage: tests/host_ready_wait.sh tests/jack_params_read
 tests/clap_layout_pin: tests/clap_layout_pin.c src/layout_pin.h src/omx_clap_raw.h src/abi_guard.h src/abi_guard.S
 	$(CC) -Isrc $(PIN_CFLAGS) $(CLAP_CFLAGS) $(CFLAGS) -Werror -o $@ $< src/abi_guard.S $(PIN_LIBS) -ldl
 
-# the same behind plugin-hostd: the daemon hashes the .clap, sends pin_expect with the layout pin_set gave it, and this
-# host answers the add. PLUGIN_HOSTD is the daemon, built in a plugin-hostd checkout by default.
-PLUGIN_HOSTD ?= $(PLUGIN_HOSTD_DIR)/plugin-hostd
-test-hostd-pin: $(PROG) tests/fake.clap tests/clap_layout_pin
-	$(PHD_DECLARED) PLUGIN_HOSTD=$(PLUGIN_HOSTD) ./tests/hostd_pin_e2e.sh
-
-# a chain behind plugin-hostd and its crash drill (#104, docs/chain.md): one node; the middle member aborts, is
-# quarantined into a worker of its own, and the other two rejoin in order, their output the two one client each
-test-hostd-chain: $(PROG) tests/jack_identity tests/fake_compressor.clap tests/fake_state.clap tests/fault-14.clap tests/fault-0.clap
-	$(PHD_CHAIN_DECLARED) PLUGIN_HOSTD=$(PLUGIN_HOSTD) ./tests/hostd_chain_e2e.sh
+# the same behind plugin-hostd (the daemon hashes the .clap and sends pin_expect), and a chain behind it with its crash
+# drill (#104, docs/chain.md), are plugin-hostd's tests (tests/clap-host/hostd_pin_e2e.sh, hostd_chain_e2e.sh there), run
+# against the installed omx-clap-host and the fixtures omx-clap-host-tests installs (TEST_FIXTURES)
 
 # the verbs the installed declarations name for this host, against its socket and its registration table, in a PipeWire
 # of its own (tests/host_verbs_e2e.sh): data/ installed into build/verbs-contract as the package installs it, unless
@@ -1621,11 +1619,9 @@ HOST_INFO_DECLARED = $(foreach n,OMX_REPLY_HOST_NO_PARAM_CONTRACT_RESP OMX_HOST_
 # plugin-hostd-protocol's render of the verbs this host answers (ruling R5), on the protocol's include path
 PROTOCOL_HOST_VERBS_H = $(firstword $(wildcard $(patsubst -I%,%/plugin-hostd/plugin_hostd_protocol_host_verbs.h,$(filter -I%,$(PROTOCOL_CFLAGS)))))
 HOST_VERBS_DECLARED = PHD_PIN_LAYOUT_SCHEME='$(call host_declared,PHD_PIN_LAYOUT_SCHEME)' HOST_VERBS_HEADER='$(PROTOCOL_HOST_VERBS_H)'
-# what the tests behind plugin-hostd read of the daemon's protocol, from the header of the checkout they run
+# what the tests read of the daemon's protocol, from plugin-hostd-protocol's header
 phd_declared = $(shell printf '$(HASH)include <plugin-hostd/protocol.h>\n$(HASH)include <plugin-db/pin.h>\n%s\n' $(1) | $(CC) $(PROTOCOL_CFLAGS) $(PIN_CFLAGS) -E -P - | tail -n 1 | sed -e 's/^[("]//' -e 's/[)"]$$//')
-PHD_CHAIN_DECLARED = $(foreach n,PHD_READY_LINE OMX_VERB_CHAIN PHD_EVENT_CHAIN_FORMED PHD_EVENT_INSTANCE_QUARANTINED OMX_VERB_WORKER_LIST PHD_PLACE_CHAIN_PREFIX,$(n)='$(call phd_declared,$(n))')
 PHD_NODE_DECLARED = $(foreach n,PHD_NODE_METADATA_PRETTY_NAME_KEY PHD_NODE_METADATA_PRETTY_NAME_FORMAT PHD_NODE_METADATA_INSTANCE_KEY PHD_NODE_METADATA_INSTANCE_FORMAT PHD_NODE_METADATA_LABELLED_NAME_FORMAT PHD_NODE_LABEL_MAX OMX_VERB_NODE_LABEL OMX_REPLY_PLUGIN_HOSTD_LABEL_INVALID_RESP,$(n)='$(call phd_declared,$(n))')
-PHD_DECLARED = $(foreach n,OMX_REPLY_HOST_PIN_ABSENT_RESP OMX_REPLY_PLUGIN_HOSTD_PIN_BINARY_MISMATCH_RESP OMX_REPLY_HOST_PIN_LAYOUT_MISMATCH_RESP OMX_VERB_PIN_EXPECT OMX_VERB_PIN_SET OMX_VERB_PIN_CLEAR PHD_PIN_LAYOUT_SCHEME PHD_READY_LINE OMX_REPLY_HOST_NO_PARAM_CONTRACT_RESP PHD_EVENT_REMOTE_PAGES_CHANGED PHD_PIN_MODE_STRICT,$(n)='$(call phd_declared,$(n))')
 
 tests/jack_meter_source: tests/jack_meter_source.c
 	$(CC) $(shell $(PKG_CONFIG) --cflags jack) $(CFLAGS) -Werror -o $@ $< $(shell $(PKG_CONFIG) --libs jack)
@@ -1663,7 +1659,7 @@ test-chain-host-tsan: build/tsan/omx-clap-host tests/jack_identity tests/jack_la
 
 # each guard of the host's chain broken in a copy of the tree, the test seen red on the check that names it
 test-chain-host-sabotage:
-	PLUGIN_HOSTD=$(PLUGIN_HOSTD) ./tests/chain_host_sabotage.sh
+	./tests/chain_host_sabotage.sh
 
 # the chain e2e against a chain host that stops answering mid-run: it must end on its own, red, and name the line
 test-chain-host-stall: $(PROG) tests/jack_identity tests/jack_latency_probe tests/fake.clap tests/fake_compressor.clap tests/fault-14.clap \

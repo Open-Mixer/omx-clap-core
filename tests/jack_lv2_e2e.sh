@@ -25,7 +25,7 @@
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
-. "${PLUGIN_HOSTD_TESTS_LIB:-$here/../../plugin-hostd/tests/lib}/protocol.sh"
+. "$here/lib/protocol_client.sh"
 root=$(dirname "$here")
 host=${OMX_CLAP_HOST:-$root/omx-clap-host}
 bundles=${LV2_BUNDLES:-$root/build/lv2}

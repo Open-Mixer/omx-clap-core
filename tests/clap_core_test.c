@@ -105,7 +105,7 @@ static void fault_path(char *out, size_t cap, int mode) { snprintf(out, cap, "%s
 static void t_abi(void) {
   struct omx_clap_host_config config;
   omx_clap_host_config_default(&config);
-  CHECK(config.abi == 21u && config.size == sizeof(config), "this header is ABI 21 and the default says its size (%u, %u)", config.abi, config.size);
+  CHECK(config.abi == 23u && config.size == sizeof(config), "this header is ABI 23 and the default says its size (%u, %u)", config.abi, config.size);
   /* ABI 21 appends the bypass dry-path delay after keeps_on: no field of ABI 20 moves, and the stage finds it through
    * guard_off as struct omx_clap_guard_tail lays out the tail */
   CHECK(offsetof(struct omx_clap_instance, bypass_delay) >= offsetof(struct omx_clap_instance, keeps_on) + sizeof ((struct omx_clap_instance *)0)->keeps_on &&
@@ -122,11 +122,11 @@ static void t_abi(void) {
   CHECK(offsetof(struct omx_clap_instance, note_ids) >= offsetof(struct omx_clap_instance, contract_why) + sizeof ((struct omx_clap_instance *)0)->contract_why,
         "the note ids follow every field of ABI 5 (%zu)", offsetof(struct omx_clap_instance, note_ids));
   /* ABI 7 appends the note output after them */
-  CHECK(offsetof(struct omx_clap_instance, note_outputs) >= offsetof(struct omx_clap_instance, note_ids) + sizeof(struct omx_clap_note_ids) &&
+  CHECK(offsetof(struct omx_clap_instance, note_outputs) >= offsetof(struct omx_clap_instance, note_ids) + sizeof(void *) &&
             offsetof(struct omx_clap_instance, note_out) > offsetof(struct omx_clap_instance, note_outputs),
         "the note output follows the note ids (%zu)", offsetof(struct omx_clap_instance, note_out));
   /* ABI 8 appends the voice info after the note output */
-  CHECK(offsetof(struct omx_clap_instance, voice_info_read) >= offsetof(struct omx_clap_instance, note_out) + sizeof(struct omx_clap_note_out) &&
+  CHECK(offsetof(struct omx_clap_instance, voice_info_read) >= offsetof(struct omx_clap_instance, note_out) + sizeof(void *) &&
             offsetof(struct omx_clap_instance, voice_flags) > offsetof(struct omx_clap_instance, voice_capacity) &&
             offsetof(struct omx_clap_instance, voice_capacity) > offsetof(struct omx_clap_instance, voice_count) &&
             offsetof(struct omx_clap_instance, voice_count) > offsetof(struct omx_clap_instance, voice_info_read),
@@ -178,15 +178,16 @@ static void t_abi(void) {
             offsetof(struct omx_clap_instance, bypass_delay) >= offsetof(struct omx_clap_instance, keeps_on) + sizeof(int),
         "the sleep's last status follows the guard and the bypass delay follows it (%zu)", offsetof(struct omx_clap_instance, bypass_delay));
   /* ABI 22 appends the properties (#15) after the bypass delay: the stage's extra input list first, the event the
-   * block hands the plugin last, the instance's last */
+   * block hands the plugin last; ABI 23 (#277) closes the instance with the stores of what its plugin declares, the
+   * note input's last */
   CHECK(offsetof(struct omx_clap_instance, extra_in) >= offsetof(struct omx_clap_instance, bypass_delay) + sizeof(struct omx_clap_bypass_delay) &&
             offsetof(struct omx_clap_instance, properties) > offsetof(struct omx_clap_instance, extra_in) &&
             offsetof(struct omx_clap_instance, prop_ring) > offsetof(struct omx_clap_instance, properties_why) &&
             offsetof(struct omx_clap_instance, prop_ev) > offsetof(struct omx_clap_instance, prop_n) &&
-            sizeof(struct omx_clap_instance) - offsetof(struct omx_clap_instance, prop_ev) - sizeof(omx_clap_event_property_t)
-                < _Alignof(struct omx_clap_instance),
-        "the properties follow the bypass delay and the block's property event closes the instance (%zu)",
-        offsetof(struct omx_clap_instance, prop_ev));
+            offsetof(struct omx_clap_instance, aux_in_block) >= offsetof(struct omx_clap_instance, prop_ev) + sizeof(omx_clap_event_property_t) &&
+            sizeof(struct omx_clap_instance) - offsetof(struct omx_clap_instance, note_store) - sizeof(void *) < _Alignof(struct omx_clap_instance),
+        "the properties follow the bypass delay, the declared stores follow them and the note store closes the instance (%zu)",
+        offsetof(struct omx_clap_instance, note_store));
   config.abi = 0;
   CHECK(omx_clap_host_configure(&config) == -1, "ABI 0 is refused");
   config.abi = 11;
@@ -1278,7 +1279,7 @@ static void t_notes_out(void) {
   atomic_store(&g_no_runs, 0);
   CHECK(omx_clap_host_activate(in, 48000.0, 64, why) == 0, "activate it (%s)", why);
   CHECK(atomic_load(&g_no_runs) >= OMX_HOSTED_STAGE_WARMUP_BLOCKS && omx_clap_host_notes_out(in, got, OMX_CLAP_NOTE_OUT_DEPTH + 8) == 0 &&
-            atomic_load(&in->note_out.dropped) == 0 && atomic_load(&in->note_out.unmapped) == 0,
+            atomic_load(&in->note_out->dropped) == 0 && atomic_load(&in->note_out->unmapped) == 0,
         "the warm-up ran (%u blocks) and sent nothing out", atomic_load(&g_no_runs));
   omx_clap_host_publish(in, pthread_self());
   for (uint32_t b = 1; b <= 2; b++) {
@@ -1292,9 +1293,9 @@ static void t_notes_out(void) {
               got[n - 1].frame == start + (OMX_CLAP_NOTE_OUT_DEPTH - 1) % 64 && got[n - 1].data[0] == 0x91 &&
               got[n - 1].data[1] == (OMX_CLAP_NOTE_OUT_DEPTH - 1) % 128,
           "block %u: %u of the %u note ons come out, the first at the block's first frame (%u)", b, OMX_CLAP_NOTE_OUT_DEPTH, NO_FLOOD, n);
-    CHECK(atomic_load(&in->note_out.dropped) == b * (NO_FLOOD - OMX_CLAP_NOTE_OUT_DEPTH) && atomic_load(&in->note_out.unmapped) == b,
+    CHECK(atomic_load(&in->note_out->dropped) == b * (NO_FLOOD - OMX_CLAP_NOTE_OUT_DEPTH) && atomic_load(&in->note_out->unmapped) == b,
           "block %u: %u dropped and the expression unmapped, so far %u and %u; the NOTE_END is neither", b, NO_FLOOD - OMX_CLAP_NOTE_OUT_DEPTH,
-          atomic_load(&in->note_out.dropped), atomic_load(&in->note_out.unmapped));
+          atomic_load(&in->note_out->dropped), atomic_load(&in->note_out->unmapped));
   }
   omx_clap_request_stop(&in->stage);
   omx_clap_host_run(in, bl, br, 64);

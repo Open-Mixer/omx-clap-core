@@ -4,9 +4,29 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
-- CI: a pull request into devel, and a dispatch off main, fetches plugin-hostd's devel (PLUGIN_HOSTD_BRANCH) and builds
-  against the staging channel in every job and the release dry run, the condition plugin-hostd's own ci.yml uses; the
-  staging-provenance guard allows a staged package under it alone (#234).
+- An instance holds what its plugin declares (#277, ABI 23): the auxiliary ports of each side, their channels, the note
+  input's block storage and ids, the note output's ring and the meter declarations are sized from the plugin's own
+  description, at open, never to the limits (64 auxiliary ports of 64 channels a side, a note input every plugin may
+  have). The limits still refuse a plugin past them; they size nothing. Each side's auxiliary ports are one block. A
+  2-in/2-out instance with no note port takes 45 552 B of heap with its plugin's own state, against 293 776 B before
+  (struct omx_clap_instance 269 856 -> 22 088 B, struct omx_clap_stage 86 176 -> 6 112 B, held under 8 KiB by a static
+  assert). openmixer's linked keyed-gate + eq8 + comp lane: 859 912 -> 117 612 B of heap, 33 -> 37 allocations (one
+  block per side-chained plugin's input and one for its meters); 96 lanes 82.6 -> 11.3 MB of heap, 45.6 -> 12.5 MB RSS. A stage of its own binds the storage it
+  uses: `omx_clap_stage_aux_store`, `omx_clap_aux_in_store`, `omx_clap_stage_note_store`; a note with no store is
+  counted dropped. `make test-footprint` (in test-stage) measures the heap through a malloc family the test defines and
+  fails the core built with OMX_CLAP_SABOTAGE_FIXED_CAPACITY; omx_clap_host_run still allocates nothing.
+
+- CI: a pull request into devel, and a dispatch off main, builds against the staging channel in every job and the
+  release dry run, the condition plugin-hostd's own ci.yml uses; the staging-provenance guard allows a staged package
+  under it alone (#234).
+- Nothing of plugin-hostd is fetched, built, sourced or run here any more, the layer above this one (#277: the fetch of
+  its tree made the n20 wave's build order a cycle with plugin-hostd#358). The end-to-end tests speak the line protocol
+  through tests/lib/protocol_client.sh, the protocol's own python3-plugin-hostd-client from a shell, never
+  plugin-hostd-tests' lib/protocol.sh; the pin and chain tests behind plugin-hostd's daemon (hostd_pin_e2e.sh,
+  hostd_chain_e2e.sh) moved to plugin-hostd, run there against the installed host, and omx-clap-host-tests installs the
+  fixtures they load (fake_state.clap, fault-0.clap, clap_layout_pin). .github/plugin-hostd.sh, PLUGIN_HOSTD_BRANCH,
+  PLUGIN_HOSTD_DIR, PLUGIN_HOSTD_TESTS_LIB, PLUGIN_HOSTD_VERBS_DIR, the hostd arm of the chain sabotage and the plugin-hostd
+  RPM and DEB builds of the package jobs are gone; make test-no-hostd-build-dep refuses each of them back.
 - omx-clap-scan reads a plugin's `clap.mini-curve-display/3`: the curve count and each curve's axis names, in `--json` (`curves`) and `--fields`, a count past 4096 refused whole; a panel display of source curve whose `curve_index` names no curve the plugin draws carries `curve: {refused: "no-such-curve", count}` (#244).
 - `org.openmixer.control-layout.draft/1`, the cut-down shape OpenMixer would propose to CLAP as `clap.control-layout/1`
   (sections, controls, displays; no family, roles, placement defaults, label keys or fingerprint), is declared in

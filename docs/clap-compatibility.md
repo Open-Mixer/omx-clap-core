@@ -185,7 +185,7 @@ to its caller, or where a program adds something of its own. A row is here when 
 - **omx-clap-host**: this repository's program; what this column says is read from `src/effects.c`
   and `src/main.c` and the tests named.
 - **plugin-hostd's CLAP worker**: plugin-hostd runs omx-clap-host as its CLAP worker
-  (`BUILDING.md`, `make test-hostd-pin`), so the omx-clap-host column holds for it; its protocol's
+  (`BUILDING.md`; plugin-hostd's `tests/clap-host/hostd_pin_e2e.sh`), so the omx-clap-host column holds for it; its protocol's
   own verbs (`track_info`, `remote_pages`, `remote_page_get`, `param_info`, `pin_expect`) are
   answered by this host (`doc/reference.md`, Strip and controls). Anything else is not stated here.
 - **in process (the console's stage)**: a program that links `libomx-clap` and runs its own

@@ -241,8 +241,8 @@ host_rss_kb() { local p t=0; for p in $(host_pids); do t=$((t + $(rss_kb "$p")))
 host_cpu_ticks() { local p t=0; for p in $(host_pids); do t=$((t + $(cpu_ticks "$p"))); done; echo "$t"; }
 host_alive() { local p; for p in $(host_pids); do kill -0 "$p" 2>/dev/null || return 1; done; return 0; }
 
-# the mod-host line client, plugin-hostd-tests' lib/protocol.sh (PLUGIN_HOSTD_TESTS_LIB; the checkout beside this one by default)
-. "${PLUGIN_HOSTD_TESTS_LIB:-$here/../../plugin-hostd/tests/lib}/protocol.sh"
+# the mod-host line client, the protocol's own client through tests/lib/protocol_client.sh (never a file of plugin-hostd's)
+. "$root/tests/lib/protocol_client.sh"
 
 # the reply of the path's host to one line; the native sockets are NUL-framed, the in-process host reads lines
 send() {

@@ -3,7 +3,7 @@
 Building omx-clap-host
 ======================
 
-make [PROTOCOL_DIR=<plugin-hostd-protocol checkout>] [PLUGIN_HOSTD_DIR=<plugin-hostd checkout>] [CLAP_CFLAGS=-I<clap headers>] [JACK_DIR=<jack install tree>]
+make [PROTOCOL_DIR=<plugin-hostd-protocol checkout>] [CLAP_CFLAGS=-I<clap headers>] [JACK_DIR=<jack install tree>]
 
 The protocol is plugin-hostd-protocol's `libplugin-hostd-protocol.so.0`, linked
 as a shared library, with its headers and the declaration of plugin-hostd's
@@ -199,11 +199,14 @@ with another parameter default (`FAKE_LAYOUT_DEFAULT`) refused with no
 activate and no process in its `FAKE_LOG`, a pin for another instance leaving
 this one alone, and a scheme the host does not know refused.
 
-    make test-hostd-pin [PLUGIN_HOSTD=<plugin-hostd>]
-
-runs `tests/hostd_pin_e2e.sh`: the same behind plugin-hostd with
-`require_pins 1` and this host as its CLAP worker, `pin_set` with the true
-layout and with another, an unpinned plugin and a wrong binary digest.
+The same behind plugin-hostd (`require_pins 1`, this host its CLAP worker,
+`pin_set` with the true layout and with another, an unpinned plugin and a
+wrong binary digest) is plugin-hostd's test, `tests/clap-host/hostd_pin_e2e.sh`
+there, run against the installed omx-clap-host and the `clap_layout_pin`
+omx-clap-host-tests installs: plugin-hostd is the layer above this one, and
+nothing of it is built, sourced or run here (`make test-no-hostd-build-dep`).
+The end-to-end tests speak the line protocol through `tests/lib/protocol_client.sh`,
+the protocol's own client (python3-plugin-hostd-client) from a shell.
 
     make test-identity MOD_HOST=<mod-host> CLAP_TEST_PLUGIN=<omx-delay>.clap [LV2_DIR=<dir with omx-delay.lv2>]
 

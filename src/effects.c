@@ -5019,8 +5019,8 @@ int effects_note_out_drops(int effect_id, char *reply, size_t size)
         return ERR_INSTANCE_NON_EXISTS;
     effect = &g_effects[effect_id];
     snprintf(reply, size, HOST_FIELDS_FMT(HOST_FIELDS_NOTE_OUT_DROPS),
-             atomic_load_explicit(&effect->clap->note_out.dropped, memory_order_relaxed),
-             atomic_load_explicit(&effect->clap->note_out.unmapped, memory_order_relaxed),
+             effect->clap->note_out ? atomic_load_explicit(&effect->clap->note_out->dropped, memory_order_relaxed) : 0u,
+             effect->clap->note_out ? atomic_load_explicit(&effect->clap->note_out->unmapped, memory_order_relaxed) : 0u,
              atomic_load_explicit(&effect->midi_out_full, memory_order_relaxed));
     return SUCCESS;
 }

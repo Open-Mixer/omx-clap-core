@@ -13,10 +13,6 @@ set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 jobs=${PATCH_SABOTAGE_JOBS:-4}
 failures=0
-# the protocol clients every copy's e2e sources, resolved once from the tree as the Makefile does: the copies sit deeper
-for lib in "${PLUGIN_HOSTD_TESTS_LIB:-}" "$root/../plugin-hostd/tests/lib" /usr/libexec/plugin-hostd/tests/lib; do
-    [ -n "$lib" ] && [ -d "$lib" ] && { PLUGIN_HOSTD_TESTS_LIB=$(cd "$lib" && pwd); export PLUGIN_HOSTD_TESTS_LIB; break; }
-done
 
 mkdir -p "$root/build"
 if (cd "$root" && make -j"$jobs" test-jack-lv2) >"$root/build/sabotage-patch-base.log" 2>&1; then

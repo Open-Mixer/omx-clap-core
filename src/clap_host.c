@@ -1145,62 +1145,107 @@ static size_t align_up(size_t n, size_t a)
     return (n + a - 1u) & ~(a - 1u);
 }
 
-/* the description block of a side, sized for `ports` auxiliary ports (capped at the limit, past which describe refuses
- * the plugin): kept when it holds that many already, emptied either way. Inactive, main thread. */
-static int aux_desc_reserve(struct omx_clap_instance *in, bool is_input, uint32_t ports)
-{
-    const uint32_t limit = is_input ? OMX_HOSTED_STAGE_AUX_INPUTS : OMX_HOSTED_STAGE_AUX_OUTPUTS;
-    void **block = is_input ? &in->aux_in_desc : &in->aux_out_desc;
-    uint32_t *cap = is_input ? &in->aux_in_desc_cap : &in->aux_out_desc_cap;
-    struct omx_clap_port **desc = is_input ? &in->aux_in : &in->aux_out;
-    uint32_t **base = is_input ? &in->aux_in_base : &in->aux_out_base;
-    const uint32_t want = CAP_PORTS(ports < limit ? ports : limit, limit);
-    size_t ports_bytes;
-    uint8_t *b;
-
-    if (want != *cap)
-    {
-        free(*block);
-        *block = NULL;
-        *desc = NULL;
-        *base = NULL;
-        *cap = 0;
-        if (want == 0)
-            return 0;
-        ports_bytes = align_up((size_t)want * sizeof(struct omx_clap_port), sizeof(uint64_t));
-        b = calloc(1, ports_bytes + (size_t)want * sizeof(uint32_t));
-        if (!b)
-            return -1;
-        *block = b;
-        *desc = (struct omx_clap_port *)b;
-        *base = (uint32_t *)(b + ports_bytes);
-        *cap = want;
-        return 0;
-    }
-    if (*cap)
-    {
-        memset(*desc, 0, (size_t)*cap * sizeof(**desc));
-        memset(*base, 0, (size_t)*cap * sizeof(**base));
-    }
-    return 0;
-}
-
-/* the auxiliary ports a side declares: those clap.audio-ports lists and that are not its main port */
-static uint32_t aux_declared(struct omx_clap_instance *in, bool is_input)
+/* the auxiliary ports a side declares (those clap.audio-ports lists that are not its main port) and their channels, each
+ * port's taken up to the width describe admits */
+static uint32_t aux_declared(struct omx_clap_instance *in, bool is_input, uint32_t *channels)
 {
     const clap_plugin_audio_ports_t *ports = in->audio_ports;
     const uint32_t count = ports ? OMX_ABI_CALL(OMX_ABI_GUARD_OF(in), "ports.count", ports->count, in->plugin, is_input) : 0;
     uint32_t i, n = 0;
 
+    *channels = 0;
     for (i = 0; i < count; i++)
     {
         clap_audio_port_info_t info;
 
         memset(&info, 0, sizeof(info));
-        if (OMX_ABI_CALL(OMX_ABI_GUARD_OF(in), "ports.get", ports->get, in->plugin, i, is_input, &info) && !(info.flags & CLAP_AUDIO_PORT_IS_MAIN))
-            n++;
+        if (!OMX_ABI_CALL(OMX_ABI_GUARD_OF(in), "ports.get", ports->get, in->plugin, i, is_input, &info) || (info.flags & CLAP_AUDIO_PORT_IS_MAIN))
+            continue;
+        n++;
+        *channels += info.channel_count < OMX_HOSTED_STAGE_PORT_CHANNELS ? info.channel_count : OMX_HOSTED_STAGE_PORT_CHANNELS;
     }
     return n;
+}
+
+/*
+ * The one block of a side's auxiliary ports, sized for the `ports` ports over `channels` channels the plugin declares
+ * (each capped at the limit, past which describe refuses the plugin): their description (aux_in, aux_in_base), the
+ * caller's buffers and frames (aux_in_bound, aux_in_frames) and the process list's storage (the input list's, or the
+ * stage's output buffers and per-channel slots). A block that holds as many already is kept, bindings and all, its
+ * description emptied for describe to read again; one of another size is made anew, empty, as a side whose ports changed
+ * drops its bindings. Inactive, main thread.
+ */
+static int aux_side_reserve(struct omx_clap_instance *in, bool is_input, uint32_t ports, uint32_t channels)
+{
+    const uint32_t limit = is_input ? OMX_HOSTED_STAGE_AUX_INPUTS : OMX_HOSTED_STAGE_AUX_OUTPUTS;
+    const uint32_t want = CAP_PORTS(ports < limit ? ports : limit, limit);
+    const uint32_t want_ch = want ? CAP_CHANNELS(channels < limit * OMX_HOSTED_STAGE_PORT_CHANNELS ? channels : limit * OMX_HOSTED_STAGE_PORT_CHANNELS, limit) : 0;
+    void **block = is_input ? &in->aux_in_block : &in->aux_out_block;
+    uint32_t *cap = is_input ? &in->aux_in_cap : &in->aux_out_cap;
+    uint32_t *cap_ch = is_input ? &in->aux_in_cap_channels : &in->aux_out_cap_channels;
+    const size_t ptrs = align_up((size_t)want_ch * sizeof(float *), sizeof(uint64_t));
+    const size_t bufs = align_up((size_t)(1u + want) * sizeof(clap_audio_buffer_t), sizeof(uint64_t));
+    const size_t desc = align_up((size_t)want * sizeof(struct omx_clap_port), sizeof(uint64_t));
+    const size_t words = (size_t)want * sizeof(uint32_t);
+    uint8_t *b;
+
+    if (want == *cap && want_ch == *cap_ch)
+    {
+        if (want)
+        {
+            memset(is_input ? in->aux_in : in->aux_out, 0, (size_t)want * sizeof(struct omx_clap_port));
+            memset(is_input ? in->aux_in_base : in->aux_out_base, 0, words);
+        }
+        return 0;
+    }
+    free(*block);
+    *block = NULL;
+    *cap = *cap_ch = 0;
+    if (is_input)
+    {
+        in->aux_in = NULL;
+        in->aux_in_base = in->aux_in_frames = NULL;
+        in->aux_in_bound = NULL;
+        omx_clap_aux_in_store(&in->aux_list, NULL, NULL, NULL, 0, 0);
+    }
+    else
+    {
+        in->aux_out = NULL;
+        in->aux_out_base = in->aux_out_frames = in->aux_out_stage_base = NULL;
+        in->aux_out_bound = in->aux_out_ptrs = in->aux_out_scratch = NULL;
+        in->aux_out_aout = NULL;
+    }
+    if (want == 0)
+        return 0;
+    // the pointers first (the caller's, the list's, the stage's scratch), the buffers, the description, then the words
+    b = calloc(1, (is_input ? 2u : 3u) * ptrs + bufs + desc + 3u * words);
+    if (!b)
+        return -1;
+    *block = b;
+    *cap = want;
+    *cap_ch = want_ch;
+    if (is_input)
+    {
+        float **list = (float **)(b + ptrs);
+        clap_audio_buffer_t *ains = (clap_audio_buffer_t *)(b + 2u * ptrs);
+        uint32_t *list_base;
+
+        in->aux_in_bound = (float **)b;
+        in->aux_in = (struct omx_clap_port *)(b + 2u * ptrs + bufs);
+        in->aux_in_base = (uint32_t *)(b + 2u * ptrs + bufs + desc);
+        in->aux_in_frames = (uint32_t *)(b + 2u * ptrs + bufs + desc + words);
+        list_base = (uint32_t *)(b + 2u * ptrs + bufs + desc + 2u * words);
+        return omx_clap_aux_in_store(&in->aux_list, ains, list, list_base, want, want_ch);
+    }
+    in->aux_out_bound = (float **)b;
+    in->aux_out_ptrs = (float **)(b + ptrs);
+    in->aux_out_scratch = (float **)(b + 2u * ptrs);
+    in->aux_out_aout = (clap_audio_buffer_t *)(b + 3u * ptrs);
+    in->aux_out = (struct omx_clap_port *)(b + 3u * ptrs + bufs);
+    in->aux_out_base = (uint32_t *)(b + 3u * ptrs + bufs + desc);
+    in->aux_out_frames = (uint32_t *)(b + 3u * ptrs + bufs + desc + words);
+    in->aux_out_stage_base = (uint32_t *)(b + 3u * ptrs + bufs + desc + 2u * words);
+    return 0;
 }
 
 /* the channels of a side's auxiliary ports as described, all of them */
@@ -1209,79 +1254,24 @@ static uint32_t aux_channels(const struct omx_clap_port *ports, const uint32_t *
     return count ? base[count - 1] + ports[count - 1].channels : 0;
 }
 
-/*
- * The binding block of a side, sized after describe for the auxiliary ports and channels it declared: the caller's
- * buffers and frames, and the process list's storage (the stage's output buffers and per-channel slots, or the input
- * list's). Kept, bindings and all, when it holds as many already; otherwise made anew, empty, as the bindings of a side
- * whose ports changed are dropped. Inactive, main thread.
- */
-static int aux_bind_fit(struct omx_clap_instance *in, bool is_input)
+/* both sides' blocks for what the plugin declares now, or none when it lists no audio port */
+static int aux_reserve(struct omx_clap_instance *in)
 {
-    const uint32_t limit = is_input ? OMX_HOSTED_STAGE_AUX_INPUTS : OMX_HOSTED_STAGE_AUX_OUTPUTS;
-    const uint32_t n = is_input ? in->aux_inputs : in->aux_outputs;
-    const uint32_t ports = CAP_PORTS(n, limit);
-    (void)limit;            // the limit sizes nothing but in the sabotage build
-    const uint32_t channels = CAP_CHANNELS(is_input ? aux_channels(in->aux_in, in->aux_in_base, n) : aux_channels(in->aux_out, in->aux_out_base, n), limit);
-    void **block = is_input ? &in->aux_in_bind : &in->aux_out_bind;
-    uint32_t *have_ports = is_input ? &in->aux_in_bind_ports : &in->aux_out_bind_ports;
-    uint32_t *have_channels = is_input ? &in->aux_in_bind_channels : &in->aux_out_bind_channels;
-    const size_t ptrs = (size_t)channels * sizeof(float *);
-    const size_t bufs = (size_t)(1u + ports) * sizeof(clap_audio_buffer_t);
-    const size_t words = (size_t)ports * sizeof(uint32_t);
-    uint8_t *b;
+    for (int dir = 0; dir < 2; dir++)
+    {
+        uint32_t channels = 0;
+        const uint32_t ports = aux_declared(in, dir == 0, &channels);
 
-    if (ports == *have_ports && channels == *have_channels)
-        return 0;
-    free(*block);
-    *block = NULL;
-    *have_ports = *have_channels = 0;
-    if (is_input)
-    {
-        in->aux_in_bound = NULL;
-        in->aux_in_frames = NULL;
-        omx_clap_aux_in_store(&in->aux_list, NULL, NULL, NULL, 0, 0);
+        if (aux_side_reserve(in, dir == 0, ports, channels) != 0)
+            return -1;
     }
-    else
-    {
-        in->aux_out_bound = NULL;
-        in->aux_out_frames = NULL;
-        in->aux_out_aout = NULL;
-        in->aux_out_ptrs = in->aux_out_scratch = NULL;
-        in->aux_out_stage_base = NULL;
-    }
-    if (ports == 0)
-        return 0;
-    // the pointers first, then the buffers, then the words: each array at its own alignment
-    b = calloc(1, (is_input ? 2u : 3u) * ptrs + bufs + 2u * words);
-    if (!b)
-        return -1;
-    *block = b;
-    *have_ports = ports;
-    *have_channels = channels;
-    if (is_input)
-    {
-        in->aux_in_bound = (float **)b;
-        float **list = (float **)(b + ptrs);
-        clap_audio_buffer_t *ains = (clap_audio_buffer_t *)(b + 2u * ptrs);
-        in->aux_in_frames = (uint32_t *)(b + 2u * ptrs + bufs);
-        uint32_t *base = (uint32_t *)(b + 2u * ptrs + bufs + words);
-        return omx_clap_aux_in_store(&in->aux_list, ains, list, base, ports, channels);
-    }
-    in->aux_out_bound = (float **)b;
-    in->aux_out_ptrs = (float **)(b + ptrs);
-    in->aux_out_scratch = (float **)(b + 2u * ptrs);
-    in->aux_out_aout = (clap_audio_buffer_t *)(b + 3u * ptrs);
-    in->aux_out_frames = (uint32_t *)(b + 3u * ptrs + bufs);
-    in->aux_out_stage_base = (uint32_t *)(b + 3u * ptrs + bufs + words);
     return 0;
 }
 
-/* everything the instance holds as its plugin declares it, sized after describe: both sides' bindings, the note input's
- * storage and the note output's ring. A note store or ring once held is kept to close: a reader may still hold it. */
+/* what the instance holds for its note ports, sized after describe: the note input's storage and the note output's ring.
+ * Either, once held, is kept to close: a reader may still hold it. */
 static int capacity_fit(struct omx_clap_instance *in)
 {
-    if (aux_bind_fit(in, true) != 0 || aux_bind_fit(in, false) != 0)
-        return -1;
     if (CAP_NOTES(in->note_inputs) && !in->note_store)
     {
         struct note_block *nb = calloc(1, sizeof(*nb));
@@ -1299,14 +1289,14 @@ static int capacity_fit(struct omx_clap_instance *in)
 /* what capacity_fit and describe took, given back: at close, or an open that fails */
 static void capacity_free(struct omx_clap_instance *in)
 {
-    free(in->aux_in_desc);
-    free(in->aux_out_desc);
-    free(in->aux_in_bind);
-    free(in->aux_out_bind);
+    free(in->aux_in_block);
+    free(in->aux_out_block);
     free(in->note_store);
     free(in->note_out);
     free(in->meter);
-    in->aux_in_desc = in->aux_out_desc = in->aux_in_bind = in->aux_out_bind = NULL;
+    in->aux_in_block = in->aux_out_block = NULL;
+    in->aux_in = in->aux_out = NULL;
+    in->aux_in_cap = in->aux_out_cap = 0;
     in->note_store = NULL;
     in->note_ids = NULL;
     in->note_out = NULL;
@@ -1350,6 +1340,9 @@ static const char *describe_ports(struct omx_clap_instance *in)
         if (code)
             return code;
     }
+    // each side's block holds the auxiliary ports and channels the plugin declares, one past the limit refused below
+    if (aux_reserve(in) != 0)
+        return CLAP_HOST_CODE_HEADLESS_FAILED;
 
     if (ports)
     {
@@ -1359,12 +1352,9 @@ static const char *describe_ports(struct omx_clap_instance *in)
             const uint32_t count = OMX_ABI_CALL(OMX_ABI_GUARD_OF(in), "ports.count", ports->count, in->plugin, is_input);
             struct omx_clap_port *main = is_input ? &in->main_in : &in->main_out;
             const uint32_t limit = is_input ? OMX_HOSTED_STAGE_AUX_INPUTS : OMX_HOSTED_STAGE_AUX_OUTPUTS;
-            uint32_t i, declared;
+            const uint32_t cap = is_input ? in->aux_in_cap : in->aux_out_cap;
+            uint32_t i;
 
-            // the description holds the auxiliary ports the plugin declares, one past the limit refused below
-            declared = aux_declared(in, is_input);
-            if (aux_desc_reserve(in, is_input, declared) != 0)
-                return CLAP_HOST_CODE_HEADLESS_FAILED;
             for (i = 0; i < count; i++)
             {
                 clap_audio_port_info_t info;
@@ -1387,8 +1377,12 @@ static const char *describe_ports(struct omx_clap_instance *in)
                     continue;
                 }
                 // past the ports the description holds: past the limit, or more than the plugin counted a moment ago
-                code = is_input ? aux_of(in->aux_in, in->aux_in_base, &in->aux_inputs, in->aux_in_desc_cap < limit ? in->aux_in_desc_cap : limit, &info)
-                                : aux_of(in->aux_out, in->aux_out_base, &in->aux_outputs, in->aux_out_desc_cap < limit ? in->aux_out_desc_cap : limit, &info);
+                code = is_input ? aux_of(in->aux_in, in->aux_in_base, &in->aux_inputs, cap < limit ? cap : limit, &info)
+                                : aux_of(in->aux_out, in->aux_out_base, &in->aux_outputs, cap < limit ? cap : limit, &info);
+                // the channels too: past what the plugin counted a moment ago is past the block
+                if (!code && (is_input ? aux_channels(in->aux_in, in->aux_in_base, in->aux_inputs) > in->aux_in_cap_channels
+                                       : aux_channels(in->aux_out, in->aux_out_base, in->aux_outputs) > in->aux_out_cap_channels))
+                    code = CLAP_HOST_CODE_TOO_MANY_PORTS;
                 if (!code)
                     code = read_layout(in, is_input ? &in->aux_in[in->aux_inputs - 1] : &in->aux_out[in->aux_outputs - 1], is_input, i);
                 if (code)
@@ -1420,15 +1414,15 @@ static void ports_forget(struct omx_clap_instance *in)
 {
     memset(&in->main_in, 0, sizeof(in->main_in));
     memset(&in->main_out, 0, sizeof(in->main_out));
-    if (in->aux_in_desc_cap)
+    if (in->aux_in_cap)
     {
-        memset(in->aux_in, 0, (size_t)in->aux_in_desc_cap * sizeof(*in->aux_in));
-        memset(in->aux_in_base, 0, (size_t)in->aux_in_desc_cap * sizeof(*in->aux_in_base));
+        memset(in->aux_in, 0, (size_t)in->aux_in_cap * sizeof(*in->aux_in));
+        memset(in->aux_in_base, 0, (size_t)in->aux_in_cap * sizeof(*in->aux_in_base));
     }
-    if (in->aux_out_desc_cap)
+    if (in->aux_out_cap)
     {
-        memset(in->aux_out, 0, (size_t)in->aux_out_desc_cap * sizeof(*in->aux_out));
-        memset(in->aux_out_base, 0, (size_t)in->aux_out_desc_cap * sizeof(*in->aux_out_base));
+        memset(in->aux_out, 0, (size_t)in->aux_out_cap * sizeof(*in->aux_out));
+        memset(in->aux_out_base, 0, (size_t)in->aux_out_cap * sizeof(*in->aux_out_base));
     }
     in->aux_inputs = 0;
     in->aux_outputs = 0;
@@ -1473,22 +1467,18 @@ static const char *ports_describe_again(struct omx_clap_instance *in)
     code = describe_ports(in);
     if (code)
         ports_forget(in);
-    // the bindings follow what is declared now: a block of another size is made anew, empty
-    if (capacity_fit(in) != 0)
+    // a side's block follows what is declared now (describe reserved it): one of another size was made anew, empty
+    if (!code && capacity_fit(in) != 0)
+        code = CLAP_HOST_CODE_HEADLESS_FAILED;
+    if (!aux_kept(in->aux_in, in->aux_inputs, inputs, in_widths) && in->aux_in_cap)
     {
-        ports_forget(in);
-        capacity_fit(in);   // nothing declared: it frees, never allocates
-        return code ? code : CLAP_HOST_CODE_HEADLESS_FAILED;
+        memset(in->aux_in_bound, 0, (size_t)in->aux_in_cap_channels * sizeof(*in->aux_in_bound));
+        memset(in->aux_in_frames, 0, (size_t)in->aux_in_cap * sizeof(*in->aux_in_frames));
     }
-    if (!aux_kept(in->aux_in, in->aux_inputs, inputs, in_widths) && in->aux_in_bind)
+    if (!aux_kept(in->aux_out, in->aux_outputs, outputs, out_widths) && in->aux_out_cap)
     {
-        memset(in->aux_in_bound, 0, (size_t)in->aux_in_bind_channels * sizeof(*in->aux_in_bound));
-        memset(in->aux_in_frames, 0, (size_t)in->aux_in_bind_ports * sizeof(*in->aux_in_frames));
-    }
-    if (!aux_kept(in->aux_out, in->aux_outputs, outputs, out_widths) && in->aux_out_bind)
-    {
-        memset(in->aux_out_bound, 0, (size_t)in->aux_out_bind_channels * sizeof(*in->aux_out_bound));
-        memset(in->aux_out_frames, 0, (size_t)in->aux_out_bind_ports * sizeof(*in->aux_out_frames));
+        memset(in->aux_out_bound, 0, (size_t)in->aux_out_cap_channels * sizeof(*in->aux_out_bound));
+        memset(in->aux_out_frames, 0, (size_t)in->aux_out_cap * sizeof(*in->aux_out_frames));
     }
     return code;
 }
@@ -2317,7 +2307,7 @@ static int take_bounce(struct omx_clap_instance *in, uint32_t max_block)
     // the stage holds what the plugin declares: its auxiliary outputs' and its note input's storage are the instance's,
     // sized at describe (capacity_fit); the stage init above left it none
     if (omx_clap_stage_aux_store(&in->stage, in->aux_out_aout, in->aux_out_ptrs, in->aux_out_scratch, in->aux_out_stage_base,
-                                 in->aux_out_bind_ports, in->aux_out_bind_channels) != 0)
+                                 in->aux_out_cap, in->aux_out_cap_channels) != 0)
         return -1;
     omx_clap_stage_note_store(&in->stage, in->note_inputs ? in->note_store : NULL);
     // the stage keeps the scratch blocks' addresses: the list handing them over lives for this call only

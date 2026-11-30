@@ -811,7 +811,7 @@ static inline int omx_clap_stage_aux_store(struct omx_clap_stage *s, clap_audio_
                                            uint32_t *base, uint32_t ports, uint32_t channels)
 {
     if (s == NULL || ports > OMX_HOSTED_STAGE_AUX_OUTPUTS || channels > OMX_HOSTED_STAGE_AUX_OUTPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS
-        || (ports && (aout == NULL || base == NULL || channels == 0)) || (channels && (ptrs == NULL || scratch == NULL)))
+        || (ports && (aout == NULL || base == NULL)) || (channels && (ptrs == NULL || scratch == NULL)))
         return -1;
     if (ports == 0)
     {
@@ -921,7 +921,7 @@ static inline int omx_clap_aux_in_store(struct omx_clap_aux_in *a, clap_audio_bu
                                         uint32_t ports, uint32_t channels)
 {
     if (a == NULL || ports > OMX_HOSTED_STAGE_AUX_INPUTS || channels > OMX_HOSTED_STAGE_AUX_INPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS
-        || (ports && (ains == NULL || base == NULL || channels == 0 || ptrs == NULL)))
+        || (ports && (ains == NULL || base == NULL)) || (channels && ptrs == NULL))
         return -1;
     a->ains = ports ? ains : NULL;
     a->aux_in_ptrs = ports ? ptrs : NULL;

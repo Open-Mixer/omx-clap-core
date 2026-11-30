@@ -184,7 +184,7 @@ static void t_abi(void) {
             offsetof(struct omx_clap_instance, properties) > offsetof(struct omx_clap_instance, extra_in) &&
             offsetof(struct omx_clap_instance, prop_ring) > offsetof(struct omx_clap_instance, properties_why) &&
             offsetof(struct omx_clap_instance, prop_ev) > offsetof(struct omx_clap_instance, prop_n) &&
-            offsetof(struct omx_clap_instance, aux_in_desc) >= offsetof(struct omx_clap_instance, prop_ev) + sizeof(omx_clap_event_property_t) &&
+            offsetof(struct omx_clap_instance, aux_in_block) >= offsetof(struct omx_clap_instance, prop_ev) + sizeof(omx_clap_event_property_t) &&
             sizeof(struct omx_clap_instance) - offsetof(struct omx_clap_instance, note_store) - sizeof(void *) < _Alignof(struct omx_clap_instance),
         "the properties follow the bypass delay, the declared stores follow them and the note store closes the instance (%zu)",
         offsetof(struct omx_clap_instance, note_store));

@@ -630,20 +630,18 @@ struct omx_clap_instance
     uint32_t prop_n;  ///< 0 or 1: the block's property event, at index 0 and time 0
     omx_clap_event_property_t prop_ev;  ///< that event; its value points into the ring until the next block
 
-    // ABI 23: what the instance holds is what its plugin declares (omx-clap-core#277). The auxiliary ports' storage of each
-    // side is two blocks: the description (aux_in/aux_in_base, sized at describe from the ports the plugin counts) and the
-    // bindings (aux_in_bound, aux_in_frames and the process list's, sized after it from the ports and channels it declared,
-    // kept across a rescan that keeps them). The note input's storage (the block's notes, sysex and ids) is held while
-    // the plugin declares a note input, the note output's ring while it declares a note output. All are allocated and
-    // freed on the control thread, inactive; the RT only reads and writes inside them
-    void *aux_in_desc, *aux_out_desc;   ///< the description blocks, NULL with none
-    uint32_t aux_in_desc_cap, aux_out_desc_cap;  ///< the ports each description block holds
-    void *aux_in_bind, *aux_out_bind;   ///< the binding blocks, NULL with none
-    uint32_t aux_in_bind_ports, aux_in_bind_channels;   ///< the ports and channels the input binding block holds
-    uint32_t aux_out_bind_ports, aux_out_bind_channels; ///< the ports and channels the output binding block holds
-    clap_audio_buffer_t *aux_out_aout;  ///< in aux_out_bind: the stage's 1 + aux_out_bind_ports output buffers
-    float **aux_out_ptrs, **aux_out_scratch;    ///< in aux_out_bind: the stage's per-channel slots
-    uint32_t *aux_out_stage_base;       ///< in aux_out_bind: the stage's per-port bases
+    // ABI 23: what the instance holds is what its plugin declares (omx-clap-core#277). Each side's auxiliary ports are
+    // one block, sized at describe from the ports and channels the plugin declares: their description (aux_in,
+    // aux_in_base), the caller's bindings (aux_in_bound, aux_in_frames) and the process list's storage; kept, bindings
+    // and all, across a rescan that keeps its size. The note input's storage (the block's notes, sysex and ids) is held
+    // while the plugin declares a note input, the note output's ring while it declares a note output. All are allocated
+    // and freed on the control thread, inactive; the RT only reads and writes inside them
+    void *aux_in_block, *aux_out_block; ///< each side's block, NULL with no auxiliary port
+    uint32_t aux_in_cap, aux_in_cap_channels;   ///< the ports and channels the input block holds
+    uint32_t aux_out_cap, aux_out_cap_channels; ///< the ports and channels the output block holds
+    clap_audio_buffer_t *aux_out_aout;  ///< in aux_out_block: the stage's 1 + aux_out_cap output buffers
+    float **aux_out_ptrs, **aux_out_scratch;    ///< in aux_out_block: the stage's per-channel slots
+    uint32_t *aux_out_stage_base;       ///< in aux_out_block: the stage's per-port bases
     struct omx_clap_note_store *note_store;  ///< the stage's note storage while the plugin declares a note input, else NULL
 };
 

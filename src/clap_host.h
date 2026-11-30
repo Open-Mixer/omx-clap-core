@@ -1171,6 +1171,11 @@ OMX_CLAP_EXPORT int omx_clap_host_param_contract(struct omx_clap_instance *in, u
  * plugin or an id clap.params does not list. Control thread. */
 OMX_CLAP_EXPORT int omx_clap_host_param_meaning(struct omx_clap_instance *in, clap_id id, struct omx_clap_param_meaning *meaning);
 
+/** The parameter whose contract entry keeps `symbol`: 0 with `*id`; -1 for an uncontracted plugin or a symbol no entry
+ * keeps. The contract is the one the open read and checked (R1: no two entries share a symbol); the plugin is not
+ * asked. Control thread. */
+OMX_CLAP_EXPORT int omx_clap_host_param_by_symbol(const struct omx_clap_instance *in, const char *symbol, clap_id *id);
+
 /** Where omx_clap_host_param_described took a parameter's meaning from. */
 #define OMX_CLAP_PARAM_FROM_CONTRACT 1  ///< the plugin's org.openmixer.param-contract/1, as omx_clap_host_param_meaning
 #define OMX_CLAP_PARAM_FROM_STANDARD 2  ///< clap.params alone: the plugin carries no contract

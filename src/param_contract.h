@@ -498,6 +498,20 @@ static int pc_same(const struct pc_contract *now, const struct omx_clap_contract
            && strcmp(pc_fingerprint_of(now->entry, now->count), pc_fingerprint_of(entry, count)) == 0;
 }
 
+/* the id of the entry that keeps `symbol` into `*id`: 0, or -1 for an uncontracted instance or a symbol no entry keeps */
+static int pc_by_symbol(const struct pc_contract *c, const char *symbol, clap_id *id)
+{
+    uint32_t i;
+
+    for (i = 0; c->entry && i < c->count; i++)
+        if (strcmp(pc_fingerprint_of(c->entry, c->count) + PC_FINGERPRINT_SIZE + c->entry[i].symbol_at, symbol) == 0)
+        {
+            *id = c->entry[i].param_id;
+            return 0;
+        }
+    return -1;
+}
+
 /* the entry of `id` into `*out`, the plugin's as it gave it: 0, or -1 for an uncontracted instance or an id the
  * contract does not hold */
 static int pc_entry(const struct pc_contract *c, clap_id id, omx_clap_param_contract_entry_t *out)

@@ -3626,18 +3626,7 @@ int effects_bypass(int effect_id, int value)
  * symbol), held by the instance; the plugin is not asked. */
 static int clap_param_by_symbol(const effect_t *effect, const char *symbol, clap_id *id)
 {
-    const struct omx_clap_instance *clap = effect->clap;
-    uint32_t i;
-
-    if (!clap || !clap->contract)
-        return -1;
-    for (i = 0; i < clap->contract_count; i++)
-        if (strcmp(clap->contract[i].symbol, symbol) == 0)
-        {
-            *id = clap->contract[i].param_id;
-            return 0;
-        }
-    return -1;
+    return effect->clap ? omx_clap_host_param_by_symbol(effect->clap, symbol, id) : -1;
 }
 
 /* the parameter a param_set, param_get or param_info names (and a curve_bind term, whose values the curve verbs read

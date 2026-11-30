@@ -233,3 +233,10 @@ OMX_CLAP_CORE_0.36
     omx_clap_host_entry_resource_hints;
     omx_clap_host_file_resource_hints;
 } OMX_CLAP_CORE_0.34;
+
+/* added in 0.38.0: the parameter a contract symbol names, for a host that reads the contract by symbol (#285) */
+OMX_CLAP_CORE_0.38
+{
+  global:
+    omx_clap_host_param_by_symbol;
+} OMX_CLAP_CORE_0.36;

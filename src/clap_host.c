@@ -2682,6 +2682,13 @@ int omx_clap_host_param_meaning(struct omx_clap_instance *in, clap_id id, struct
     return 0;
 }
 
+int omx_clap_host_param_by_symbol(const struct omx_clap_instance *in, const char *symbol, clap_id *id)
+{
+    const struct pc_contract c = { in->contract, in->contract_count, in->contract_version, "" };
+
+    return pc_by_symbol(&c, symbol, id);
+}
+
 int omx_clap_host_param_described(struct omx_clap_instance *in, clap_id id, struct omx_clap_param_meaning *meaning)
 {
     clap_param_info_t info;

@@ -9,7 +9,8 @@ Lines for the next release; the release moves them into debian/changelog and the
   omx_clap_host_param_meaning answers the same entry, byte for byte (tests/clap_host_test's contract arms; with every
   offset 0 they go red). openmixer's default strip as one linked CLAP (193 parameters): 78 184 -> 67 384 B of heap
   per lane at 48, 96 and 192 kHz. `struct omx_clap_instance.contract` is now `struct omx_clap_contract_row *`, the
-  library's own.
+  library's own; `omx_clap_host_param_by_symbol` (new, OMX_CLAP_CORE_0.38) is how a host finds a parameter by its
+  contract symbol, as mod-host's effects.c now does.
 - The bypass dry-path delay copies blocks, not samples (#279): the ring holds a block of slack beyond the delay
   (frames + 1 + max_block), so a block is written whole and read whole, two copies per channel, where it was one sample
   and one modulo at a time on every block of every latent instance, bypassed or not. Bit-identical: the stage and host

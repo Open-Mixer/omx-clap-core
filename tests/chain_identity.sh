@@ -33,7 +33,7 @@
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
-. "${PLUGIN_HOSTD_TESTS_LIB:-$here/../../plugin-hostd/tests/lib}/protocol.sh"
+. "$here/lib/protocol_client.sh"
 root=$(dirname "$here")
 plugins=${PLUGINS:-$root/bench/plugins.tsv}
 kind=${CHAIN_KIND:-clap}

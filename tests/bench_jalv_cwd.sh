@@ -24,9 +24,8 @@ mkdir -p "$work/bin" "$work/stub"
 # directory, as a jalv the bench's namespace or a timeout kills
 printf '#!/bin/sh\nmktemp -d jalvXXXXXX >/dev/null || exit 9\ntrap "" TERM\nsleep 2\nexit 0\n' >"$work/bin/jalv"
 chmod +x "$work/bin/jalv"
-# the bench's own helpers this path reaches: its client's ports are in the graph at once, and no protocol client
+# the bench's own helpers this path reaches: its client's ports are in the graph at once
 printf 'print("effect_0:out")\n' >"$work/stub/stats.py"
-: >"$work/stub/protocol.sh"
 
 # one run: add a jalv, quit it as the path does, then end by exit or by a signal to the run itself
 run() {
@@ -36,7 +35,7 @@ run() {
 cd "$home" || exit 2
 echo \$\$ >"$work/pid-$how"
 here=$work/stub root=$repo path=jalv rate=48000 quantum=256 out=$work/raw-$how raw=$work/raw-$how
-BENCH_SESSION=1 JALV=$work/bin/jalv PLUGIN_HOSTD_TESTS_LIB=$work/stub
+BENCH_SESSION=1 JALV=$work/bin/jalv
 . "$repo/bench/lib.sh"
 echo "\$runtime" >"$work/runtime-$how"
 send "add urn:x 0" >/dev/null

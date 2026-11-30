@@ -29,7 +29,7 @@ if [ -z "${IDLE_TICK_INSIDE:-}" ]; then
     IDLE_TICK_SESSION=1 exec unshare --user --map-root-user --net setsid -w "$0" "$@"
 fi
 
-. "${PLUGIN_HOSTD_TESTS_LIB:-$root/../plugin-hostd/tests/lib}/protocol.sh"
+. "$root/tests/lib/protocol_client.sh"
 runtime=$(mktemp -d /tmp/omx-idle-tick.XXXXXX)
 export XDG_RUNTIME_DIR=$runtime PIPEWIRE_RUNTIME_DIR=$runtime PULSE_RUNTIME_PATH=$runtime/pulse
 unset DBUS_SESSION_BUS_ADDRESS

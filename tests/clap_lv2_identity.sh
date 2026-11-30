@@ -44,7 +44,7 @@
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
-. "${PLUGIN_HOSTD_TESTS_LIB:-$here/../../plugin-hostd/tests/lib}/protocol.sh"
+. "$here/lib/protocol_client.sh"
 root=$(dirname "$here")
 if [ -n "${IDENTITY_FIXTURE:-}" ]; then
     arms=${IDENTITY_ARMS:-modhost lv2 inproc}

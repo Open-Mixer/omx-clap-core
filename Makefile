@@ -15,7 +15,7 @@ SCAN_PROG = omx-clap-scan
 
 # the hosting core, a shared library of its own: soname libomx-clap.so.<major>, the file <major>.<minor>.<patch>
 CORE = omx-clap
-CORE_MAJOR = 2
+CORE_MAJOR = 1
 CORE_VERSION = $(VERSION)
 CORE_SO = lib$(CORE).so
 CORE_SONAME = $(CORE_SO).$(CORE_MAJOR)

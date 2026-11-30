@@ -41,7 +41,8 @@
  *  6. THE RESET: a re-engage after a steady bypass resets the plugin once, on the control thread holding the audio
  *     role; the RT thread running the instance never calls reset(). An off that was already off holds nothing: every
  *     block stays the plugin's output.
- *  7. THE ABI: configure accepts a consumer of this header (ABI 23, libomx-clap.so.2) and refuses 0, ABI 17 (before the instance's named slot), ABI 16 (before the instance's resource hints), ABI 13 (before the instance's surround and ambisonic extensions), ABI 12
+ *  7. THE ABI: configure accepts a consumer of this header (ABI 18, the oldest until the first release of
+ *     libomx-clap.so.1) and refuses 0, ABI 17 (before the instance's named slot), ABI 16 (before the instance's resource hints), ABI 13 (before the instance's surround and ambisonic extensions), ABI 12
  *     (before the stage's wide bounce), the last header of libomx-clap.so.0 (ABI 11) and a newer one.
  *  8. THE SIDE CHAIN: a plugin with a stereo auxiliary input is admitted, reads silence until the caller binds a pair,
  *     reads the pair while it runs, reads silence again once unbound, keeps the binding over a deactivate and activate;

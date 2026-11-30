@@ -5,8 +5,7 @@ omx-clap-host (0.37.0) unstable; urgency=medium
     and ids, the note output's ring and the meters are sized from the
     plugin's description, never to the 64x64 limits. A 2-in/2-out instance
     with no note port: 293 776 -> 45 552 B of heap. Consumers rebuild
-    against the ABI 23 headers: the soname is libomx-clap.so.2, in
-    libomx-clap2.
+    against the ABI 23 headers.
 
  -- Pau Aliagas <linuxnow@gmail.com>  Mon, 30 Nov 2026 10:11:24 +0100
 

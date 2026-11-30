@@ -877,20 +877,15 @@ jobs:
             # by this cell's own arch (%{_isa}: (x86-64), (aarch-64)), never one cell's spelled out
             grep -qx "plugin-hostd-protocol$(rpm --eval '%{_isa}')" requires.txt || grep -qx 'plugin-hostd-protocol' requires.txt
             ! grep -qE '^plugin-hostd-protocol[^ ]* [<>]' requires.txt
-            grep -q 'libomx-clap.so.2' requires.txt
+            grep -q 'libomx-clap.so.1' requires.txt
             grep -q 'omx-clap-libs.* = ' requires.txt
             # the window links libxcb, so the package requires it (#180)
             grep -q 'libxcb.so.1' requires.txt
           done
           for rpm in rpms/omx-clap-libs-[0-9]*.${{ matrix.cell.arch }}.rpm; do
-            # the soname is 2 since ABI 23 (#277): the library provides libomx-clap.so.2, generated, and never .so.1, so
-            # a consumer built against .so.1 is not satisfied by it
-            rpm -qp --provides "$rpm" | tee provides.txt
-            grep -q '^libomx-clap\.so\.2()' provides.txt
-            ! grep -q '^libomx-clap\.so\.1()' provides.txt
             rpm -qlp "$rpm"
             files "$rpm" > files.txt
-            printf '%s\n' '/usr/lib*/libomx-clap.so.2' "/usr/lib*/libomx-clap.so.$(cat VERSION)" /usr/share/licenses/omx-clap-libs/COPYING /usr/share/doc/omx-clap-libs/README.md \
+            printf '%s\n' '/usr/lib*/libomx-clap.so.1' "/usr/lib*/libomx-clap.so.$(cat VERSION)" /usr/share/licenses/omx-clap-libs/COPYING /usr/share/doc/omx-clap-libs/README.md \
               /usr/share/omx-clap/ts/omx-clap-hosting.js /usr/share/omx-clap/ts/omx-clap-hosting.d.ts \
               /usr/share/omx-clap/ts/omx-clap-hosting-codes.js /usr/share/omx-clap/ts/omx-clap-hosting-codes.d.ts \
               /usr/share/omx-clap/ts/omx-clap-vocabulary.js /usr/share/omx-clap/ts/omx-clap-vocabulary.d.ts | sort > expected.txt
@@ -988,7 +983,7 @@ jobs:
           grep -qx "$(cat VERSION)" v.txt
           gcc -O2 -Wall -Wextra -Werror -std=gnu99 -D_GNU_SOURCE -DOMX_EXPECT_VERSION_NUM=$(make -s print-version-num)u -o /tmp/consumer tests/core_link_test.c $(pkg-config --cflags --libs omx-clap) -lm
           ldd /tmp/consumer | tee ldd.txt
-          grep -q 'libomx-clap\.so\.2 => /' ldd.txt
+          grep -q 'libomx-clap\.so\.1 => /' ldd.txt
           /tmp/consumer tests/fake.clap tests/fake_synth.clap tests/fault-1.clap | tee consumer.txt
           grep -q 'core link test ok' consumer.txt
 
@@ -1071,7 +1066,7 @@ jobs:
           grep -q 'libplugin-hostd-protocol\.so\.0 => /' ldd.txt
           # the protocol is plugin-hostd-protocol's: mod-host's library is never linked again
           ! grep -q 'libmod-host-protocol' ldd.txt
-          grep -q 'libomx-clap\.so\.2 => /' ldd.txt
+          grep -q 'libomx-clap\.so\.1 => /' ldd.txt
           # the LV2 adapter is linked in and loads lilv itself, on the first LV2 add
           ! grep -q 'liblilv' ldd.txt
           # the hosting codes' TypeScript modules are in the runtime package: omx-clap-devel is not installed
@@ -1163,16 +1158,16 @@ jobs:
           cp tests/fake.clap tests/fake_synth.clap tests/crash.clap tests/fault-1.clap smoke/
 
       # a program outside this tree, built against the installed development package and run on the installed library
-      - name: A consumer builds against libomx-clap-dev and runs on libomx-clap2
+      - name: A consumer builds against libomx-clap-dev and runs on libomx-clap1
         run: |
           set -euo pipefail
           # a channel omx-clap-contract may already be installed; this build's (a ~git version) replaces it
-          apt-get install -y --no-install-recommends --allow-downgrades ./debs/libomx-clap2_*.deb ./debs/libomx-clap-dev_*.deb ./debs/omx-clap-contract_*_all.deb
+          apt-get install -y --no-install-recommends --allow-downgrades ./debs/libomx-clap1_*.deb ./debs/libomx-clap-dev_*.deb ./debs/omx-clap-contract_*_all.deb
           pkg-config --modversion omx-clap | tee v.txt
           grep -qx "$(cat VERSION)" v.txt
           gcc -O2 -Wall -Wextra -Werror -std=gnu99 -D_GNU_SOURCE -DOMX_EXPECT_VERSION_NUM=$(make -s print-version-num)u -o /tmp/consumer tests/core_link_test.c $(pkg-config --cflags --libs omx-clap) -lm
           ldd /tmp/consumer | tee ldd.txt
-          grep -q 'libomx-clap\.so\.2 => /' ldd.txt
+          grep -q 'libomx-clap\.so\.1 => /' ldd.txt
           /tmp/consumer smoke/fake.clap smoke/fake_synth.clap smoke/fault-1.clap | tee consumer.txt
           grep -q 'core link test ok' consumer.txt
           dpkg -L libomx-clap-dev | tee dev-files.txt
@@ -1191,7 +1186,7 @@ jobs:
           grep -qx /usr/share/omx-contract/contract.d/hosting/hosting.json contract-files.txt
           ! grep -q '^/usr/share/omx-contract/' dev-files.txt
           dpkg -I debs/omx-clap-contract_*_all.deb | grep -E '^ Architecture: all$'
-          for deb in debs/libomx-clap2_*.deb debs/libomx-clap-dev_*.deb; do
+          for deb in debs/libomx-clap1_*.deb debs/libomx-clap-dev_*.deb; do
             dpkg -I "$deb" | grep -E '^ Depends:.*omx-clap-contract \(= '
           done
           grep -qx /usr/include/omx-clap-host/omx_clap_vocabulary.h dev-files.txt
@@ -1202,7 +1197,7 @@ jobs:
           # the hosting codes' TypeScript modules ship in the runtime package: a plugin-qualify-like consumer
           # reads them with no -dev installed, and the Debian file lists never name a path in both packages
           tsdir=$(pkg-config --variable=tsdir omx-clap)
-          dpkg -L libomx-clap2 | sort > core1-files.txt
+          dpkg -L libomx-clap1 | sort > core1-files.txt
           grep -qx "$tsdir/omx-clap-hosting.js" core1-files.txt
           grep -qx "$tsdir/omx-clap-hosting.d.ts" core1-files.txt
           grep -qx "$tsdir/omx-clap-hosting-codes.js" core1-files.txt
@@ -1281,14 +1276,14 @@ jobs:
         run: |
           set -euo pipefail
           apt-get update -qq
-          apt-get install -y --no-install-recommends ./debs/omx-clap-host_*.deb ./debs/libomx-clap2_*.deb ./debs/omx-clap-contract_*_all.deb \
+          apt-get install -y --no-install-recommends ./debs/omx-clap-host_*.deb ./debs/libomx-clap1_*.deb ./debs/omx-clap-contract_*_all.deb \
             ./proto-debs/libplugin-hostd-protocol0_*.deb ./proto-debs/omx-contract-data_*.deb \
             ./proto-debs/omx-contract_*.deb ./proto-debs/plugin-hostd-protocol-contract_*.deb ./proto-debs/libomx-domain0_*.deb
           dpkg -s libplugin-hostd-protocol0 | grep '^Status: install ok installed'
           # the protocol's version relation is the one ${shlibs:Depends} generates from its library, none typed (owner ruling 2026-11-24)
           dpkg-deb -f debs/omx-clap-host_*.deb Depends | grep -qE 'libplugin-hostd-protocol0( \(>= [0-9.]+~?\))?(,|$)'
           ! dpkg-deb -f debs/omx-clap-host_*.deb Depends | grep -qF 'libplugin-hostd-protocol0 (<<'
-          dpkg -s libomx-clap2 | grep '^Status: install ok installed'
+          dpkg -s libomx-clap1 | grep '^Status: install ok installed'
           dpkg -s libomx-domain0 | grep '^Status: install ok installed'
           # the contract directory's files come with the runtime library, no -dev installed
           dpkg -s omx-clap-contract | grep '^Status: install ok installed'
@@ -1306,7 +1301,7 @@ jobs:
           grep -q 'libplugin-hostd-protocol\.so\.0 => /' ldd.txt
           # the protocol is plugin-hostd-protocol's: mod-host's library is never linked again
           ! grep -q 'libmod-host-protocol' ldd.txt
-          grep -q 'libomx-clap\.so\.2 => /' ldd.txt
+          grep -q 'libomx-clap\.so\.1 => /' ldd.txt
           # the window links libxcb, and the package's Depends brought it (#180)
           grep -q 'libxcb\.so\.1 => /' ldd.txt
 

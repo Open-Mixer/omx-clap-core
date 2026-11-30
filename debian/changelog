@@ -1,3 +1,14 @@
+omx-clap-host (0.37.0) unstable; urgency=medium
+
+  * Each CLAP instance holds what its plugin declares (#277, ABI 23): the
+    auxiliary ports of each side, their channels, the note input's storage
+    and ids, the note output's ring and the meters are sized from the
+    plugin's description, never to the 64x64 limits. A 2-in/2-out instance
+    with no note port: 293 776 -> 45 552 B of heap. Consumers rebuild
+    against the ABI 23 headers.
+
+ -- Pau Aliagas <linuxnow@gmail.com>  Mon, 30 Nov 2026 10:11:24 +0100
+
 omx-clap-host (0.36.1) unstable; urgency=medium
 
   * param_of: a CLAP parameter is named by the symbol its parameter contract

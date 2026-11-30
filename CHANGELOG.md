@@ -7,9 +7,11 @@ Lines for the next release; the release moves them into debian/changelog and the
 - An instance holds what its plugin declares (#277, ABI 23): the auxiliary ports of each side, their channels, the note
   input's block storage and ids, the note output's ring and the meter declarations are sized from the plugin's own
   description, at open, never to the limits (64 auxiliary ports of 64 channels a side, a note input every plugin may
-  have). The limits still refuse a plugin past them; they size nothing. A 2-in/2-out instance with no note port takes
-  45 584 B of heap with its plugin's own state, against 293 776 B before (struct omx_clap_instance 269 856 -> 22 112 B,
-  struct omx_clap_stage 86 176 -> 6 112 B, held under 8 KiB by a static assert). A stage of its own binds the storage it
+  have). The limits still refuse a plugin past them; they size nothing. Each side's auxiliary ports are one block. A
+  2-in/2-out instance with no note port takes 45 552 B of heap with its plugin's own state, against 293 776 B before
+  (struct omx_clap_instance 269 856 -> 22 088 B, struct omx_clap_stage 86 176 -> 6 112 B, held under 8 KiB by a static
+  assert). openmixer's linked keyed-gate + eq8 + comp lane: 859 912 -> 117 612 B of heap, 33 -> 37 allocations (one
+  block per side-chained plugin's input and one for its meters); 96 lanes 82.6 -> 11.3 MB of heap, 45.6 -> 12.5 MB RSS. A stage of its own binds the storage it
   uses: `omx_clap_stage_aux_store`, `omx_clap_aux_in_store`, `omx_clap_stage_note_store`; a note with no store is
   counted dropped. `make test-footprint` (in test-stage) measures the heap through a malloc family the test defines and
   fails the core built with OMX_CLAP_SABOTAGE_FIXED_CAPACITY; omx_clap_host_run still allocates nothing.

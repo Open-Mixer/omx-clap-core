@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 Name: omx-clap-host
-Version:        0.36.1
+Version:        0.37.0
 Release: 1%{?dist}
 License: GPL-3.0-or-later
 Summary: Use CLAP and LV2 plugins on a JACK or PipeWire rig, driven like mod-host
@@ -316,6 +316,14 @@ the English source sentence.
 # END langpacks
 
 %changelog
+* Mon Nov 30 2026 Pau Aliagas <linuxnow@gmail.com> - 0.37.0-1
+- Each CLAP instance holds what its plugin declares (#277, ABI 23): the
+  auxiliary ports of each side, their channels, the note input's storage and
+  ids, the note output's ring and the meters are sized from the plugin's
+  description, never to the 64x64 limits. A 2-in/2-out instance with no note
+  port: 293 776 -> 45 552 B of heap. Consumers rebuild against the ABI 23
+  headers.
+
 * Sat Nov 28 2026 Pau Aliagas <linuxnow@gmail.com> - 0.36.1-1
 - param_of: a CLAP parameter is named by the symbol its parameter contract
   keeps, as well as by its id

@@ -955,7 +955,8 @@ jobs:
             rpm -qp --requires "$rpm" | tee requires.txt
             grep -q 'libplugin-hostd-protocol.so.0' requires.txt
             # the protocol by name and by its soname, generated: no typed floor, no ceiling (owner ruling 2026-11-24)
-            grep -qx 'plugin-hostd-protocol(x86-64)' requires.txt || grep -qx 'plugin-hostd-protocol' requires.txt
+            # by this cell's own arch (%{_isa}: (x86-64), (aarch-64)), never one cell's spelled out
+            grep -qx "plugin-hostd-protocol$(rpm --eval '%{_isa}')" requires.txt || grep -qx 'plugin-hostd-protocol' requires.txt
             ! grep -qE '^plugin-hostd-protocol[^ ]* [<>]' requires.txt
             grep -q 'libomx-clap.so.1' requires.txt
             grep -q 'omx-clap-libs.* = ' requires.txt

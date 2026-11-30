@@ -2125,14 +2125,6 @@ static inline void omx_clap_ports_dry(const float *const *ins, uint32_t n_in, fl
 }
 
 /**
- * RT: the bypass dry-path delay (#1): each of the `n_out` channels gets `ins[c]` (the last input past n_in, silence
- * for a source, as omx_clap_ports_dry maps them) written into its own ring and the sample the delay's `frames` behind
- * the one just written read back onto `outs[c]`, so a commanded bypass's dry path lags the input the same as the
- * published latency the wet path would cost. Falls back to the immediate copy (omx_clap_ports_dry) while the ring is
- * unarmed (no latency published, or arm_bypass_delay's allocation failed) and for a stage of its own, which has none. `ins[c] == outs[c]` (an in-place lane) is
- * safe: the sample is read into a local before the ring it feeds is written.
- */
-/**
  * RT: the ring's block moves, each at most two memcpy/memset segments around the ring's end (#279): `n` samples of
  * `in` (silence for NULL) written from `pos`, and `n` samples read from `from` onto `out`. The same samples, in the
  * same places, as the per-sample walk they replace: the ring is a plain array and a write and a read never meet
@@ -2167,6 +2159,14 @@ static inline void omx_clap_ring_read(const float *ring, uint32_t cap, uint32_t 
     }
 }
 
+/**
+ * RT: the bypass dry-path delay (#1): each of the `n_out` channels gets `ins[c]` (the last input past n_in, silence
+ * for a source, as omx_clap_ports_dry maps them) written into its own ring and the sample the delay's `frames` behind
+ * the one just written read back onto `outs[c]`, so a commanded bypass's dry path lags the input the same as the
+ * published latency the wet path would cost. Falls back to the immediate copy (omx_clap_ports_dry) while the ring is
+ * unarmed (no latency published, or arm_bypass_delay's allocation failed) and for a stage of its own, which has none. `ins[c] == outs[c]` (an in-place lane) is
+ * safe: the sample is read into a local before the ring it feeds is written.
+ */
 static inline void omx_clap_bypass_dry(struct omx_clap_stage *s, const float *const *ins, uint32_t n_in, float *const *outs, uint32_t n_out, uint32_t n)
 {
     struct omx_clap_bypass_delay *const d = omx_clap_stage_bypass_delay(s);

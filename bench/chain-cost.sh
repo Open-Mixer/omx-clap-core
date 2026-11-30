@@ -12,6 +12,8 @@
 #   busy_per_us    busy_us / N
 #   cpu_pct        the host process's CPU over the samples' window, percent of one core (/proc/<pid>/stat)
 #   rss_kb         the host process's VmRSS
+#   pss_kb         the host process's Pss (/proc/<pid>/smaps_rollup): its share of the pages it maps, a library's
+#                  shared with other processes counted in part (#277)
 #
 # One line per arm and N on stdout, comma-separated, after a header. The cost of a member is the slope of the chain's
 # busy_us over N; the own arm's busy_us is its nodes' callbacks alone, without the wake-ups between them, which this
@@ -70,7 +72,7 @@ PROTOCOL_TIMEOUT=30
 ticks() { awk '{ print $14 + $15 }' "/proc/$1/stat"; }
 median() { sort -n | awk '{ v[NR] = $1 } END { if (NR) print (NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2); else print "" }'; }
 
-echo "arm,n,rate,quantum,nodes,busy_us,busy_per_us,cpu_pct,rss_kb"
+echo "arm,n,rate,quantum,nodes,busy_us,busy_per_us,cpu_pct,rss_kb,pss_kb"
 port=5931
 for n in $counts; do
     for arm in own chain; do
@@ -105,8 +107,9 @@ for n in $counts; do
         done
         cpu=$(awk -v t="$((t1 - t0))" -v hz="$(getconf CLK_TCK)" -v ns="$((s1 - s0))" 'BEGIN { printf "%.2f", 100 * t / hz / (ns / 1e9) }')
         rss=$(awk '/^VmRSS:/ { print $2 }' "/proc/$pid/status")
-        printf '%s,%d,%d,%d,%d,%.1f,%.2f,%s,%s\n' "$arm" "$n" "$rate" "$quantum" "$nodes" "$busy" \
-            "$(awk -v b="$busy" -v n="$n" 'BEGIN { print b / n }')" "$cpu" "$rss"
+        pss=$(awk '/^Pss:/ { print $2 }' "/proc/$pid/smaps_rollup")
+        printf '%s,%d,%d,%d,%d,%.1f,%.2f,%s,%s,%s\n' "$arm" "$n" "$rate" "$quantum" "$nodes" "$busy" \
+            "$(awk -v b="$busy" -v n="$n" 'BEGIN { print b / n }')" "$cpu" "$rss" "$pss"
         send "quit" >/dev/null
         exec 3>&-
         wait "$pid" 2>/dev/null

@@ -2153,6 +2153,7 @@ static inline void omx_clap_ring_write(float *ring, uint32_t cap, uint32_t pos, 
     }
 }
 
+/** RT: `n` samples of the ring read from `from` onto `out`, at most two memcpy segments around the ring's end (#279). */
 static inline void omx_clap_ring_read(const float *ring, uint32_t cap, uint32_t from, float *out, uint32_t n)
 {
     while (n > 0u)

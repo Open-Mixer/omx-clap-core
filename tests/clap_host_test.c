@@ -2023,9 +2023,9 @@ static void synth_ids_checks(const char *path)
         omx_clap_host_close(synth);
         return;
     }
-    CHECK(synth->note_ids.hold_frames == (uint32_t)(SAMPLE_RATE * OMX_CLAP_NOTE_ID_HOLD_MS / 1000.0) &&
-          synth->note_ids.hold_frames > (POLY_BLOCKS + 8) * BLOCK,
-          "the hold is %u ms at the activated rate, %u frames, longer than the run", OMX_CLAP_NOTE_ID_HOLD_MS, synth->note_ids.hold_frames);
+    CHECK(synth->note_ids->hold_frames == (uint32_t)(SAMPLE_RATE * OMX_CLAP_NOTE_ID_HOLD_MS / 1000.0) &&
+          synth->note_ids->hold_frames > (POLY_BLOCKS + 8) * BLOCK,
+          "the hold is %u ms at the activated rate, %u frames, longer than the run", OMX_CLAP_NOTE_ID_HOLD_MS, synth->note_ids->hold_frames);
     for (b = 0; b < POLY_BLOCKS + 8; b++)
     {
         n = 0;
@@ -2042,15 +2042,15 @@ static void synth_ids_checks(const char *path)
     CHECK(seen->notes_on == POLY_BLOCKS * POLY_PER_BLOCK && seen->no_id == 0, "%u notes reached the synth, each with an id (%u, %u without)",
           POLY_BLOCKS * POLY_PER_BLOCK, seen->notes_on, seen->no_id);
     CHECK(seen->ids_reused == 0, "no id was handed out while a voice still sounded under it (%u)", seen->ids_reused);
-    CHECK(atomic_load(&synth->note_ids.notes_skipped) == 0 && atomic_load(&synth->note_ids.ids_expired) == 0,
+    CHECK(atomic_load(&synth->note_ids->notes_skipped) == 0 && atomic_load(&synth->note_ids->ids_expired) == 0,
           "no note skipped and no hold ran out: NOTE_END alone freed the ids (%u skipped, %u expired)",
-          atomic_load(&synth->note_ids.notes_skipped), atomic_load(&synth->note_ids.ids_expired));
+          atomic_load(&synth->note_ids->notes_skipped), atomic_load(&synth->note_ids->ids_expired));
     CHECK(seen->ended == POLY_BLOCKS * POLY_PER_BLOCK && seen->end_refused == 0 &&
-          atomic_load(&synth->note_ids.notes_ended) == POLY_BLOCKS * POLY_PER_BLOCK,
+          atomic_load(&synth->note_ids->notes_ended) == POLY_BLOCKS * POLY_PER_BLOCK,
           "every voice ended with NOTE_END and the core freed its id (%u pushed, %u freed)", seen->ended,
-          atomic_load(&synth->note_ids.notes_ended));
-    CHECK(synth->note_ids.n_free == OMX_CLAP_NOTE_IDS && seen->voices == 0, "every id is free again (%u of %u)",
-          synth->note_ids.n_free, OMX_CLAP_NOTE_IDS);
+          atomic_load(&synth->note_ids->notes_ended));
+    CHECK(synth->note_ids->n_free == OMX_CLAP_NOTE_IDS && seen->voices == 0, "every id is free again (%u of %u)",
+          synth->note_ids->n_free, OMX_CLAP_NOTE_IDS);
     CHECK(seen->voices_max > POLY_PER_BLOCK, "voices overlapped: up to %u at once", seen->voices_max);
     omx_clap_host_close(synth);
 }
@@ -2102,11 +2102,11 @@ static void synth_mpe_checks(const char *path)
     run_block(synth, offs, sizeof(offs) / sizeof(offs[0]), out_l, out_r);
     for (b = 0; b <= 1024u / BLOCK; b++)     /* the fake's FAKE_SYNTH_RELEASE, in blocks, and one more */
         run_block(synth, NULL, 0, out_l, out_r);
-    CHECK(seen->ended == 2 && atomic_load(&synth->note_ids.notes_ended) == 2 && atomic_load(&synth->note_ids.ids_expired) == 0,
+    CHECK(seen->ended == 2 && atomic_load(&synth->note_ids->notes_ended) == 2 && atomic_load(&synth->note_ids->ids_expired) == 0,
           "MPE: both voices end with NOTE_END and the core frees their ids, no hold ran out (%u pushed, %u freed, %u expired)",
-          seen->ended, atomic_load(&synth->note_ids.notes_ended), atomic_load(&synth->note_ids.ids_expired));
-    CHECK(synth->note_ids.n_free == OMX_CLAP_NOTE_IDS && seen->voices == 0, "MPE: every id is free again (%u of %u)",
-          synth->note_ids.n_free, OMX_CLAP_NOTE_IDS);
+          seen->ended, atomic_load(&synth->note_ids->notes_ended), atomic_load(&synth->note_ids->ids_expired));
+    CHECK(synth->note_ids->n_free == OMX_CLAP_NOTE_IDS && seen->voices == 0, "MPE: every id is free again (%u of %u)",
+          synth->note_ids->n_free, OMX_CLAP_NOTE_IDS);
     omx_clap_host_close(synth);
 }
 
@@ -2518,9 +2518,9 @@ static void synth_out_checks(const char *path, const char *id, double rate)
              got[k].data[2] == 0;
     CHECK(ok, "%s @%.0f: its note off gives their three note offs at its own frame, and the plugin's NOTE_END goes nowhere (%u events)",
           id, rate, n);
-    CHECK(atomic_load(&arp->note_out.dropped) == 0 && atomic_load(&arp->note_out.unmapped) == 0,
-          "%s @%.0f: nothing dropped, nothing unmapped (%u, %u)", id, rate, atomic_load(&arp->note_out.dropped),
-          atomic_load(&arp->note_out.unmapped));
+    CHECK(atomic_load(&arp->note_out->dropped) == 0 && atomic_load(&arp->note_out->unmapped) == 0,
+          "%s @%.0f: nothing dropped, nothing unmapped (%u, %u)", id, rate, atomic_load(&arp->note_out->dropped),
+          atomic_load(&arp->note_out->unmapped));
     omx_clap_host_close(arp);
 }
 

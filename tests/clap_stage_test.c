@@ -94,6 +94,7 @@ void *__wrap_malloc(size_t n) { rt_allocs += in_rt; return __real_malloc(n); }
 void *__wrap_calloc(size_t a, size_t b) { rt_allocs += in_rt; return __real_calloc(a, b); }
 void *__wrap_realloc(void *p, size_t n) { rt_allocs += in_rt; return __real_realloc(p, n); }
 void __wrap_free(void *p) { rt_allocs += in_rt; __real_free(p); }
+
 void *g_sink; /* keeps a witness allocation alive past the optimiser */
 
 static int failures = 0;
@@ -106,6 +107,24 @@ static int failures = 0;
       fprintf(stderr, "\n");                               \
     }                                                      \
   } while (0)
+
+/* ABI 23: a stage holds only what its plugin declares, so a test that gives it auxiliary outputs, auxiliary inputs or a
+ * note input gives it their storage first, as libomx-clap's instance does from the plugin's description. Set up on the
+ * control thread, never freed: a test's stage lives to the end. */
+static void aux_out_store(struct omx_clap_stage *s, uint32_t ports, uint32_t channels) {
+  clap_audio_buffer_t *aout = calloc(1u + ports, sizeof *aout);
+  float **ptrs = calloc(channels, sizeof *ptrs), **scratch = calloc(channels, sizeof *scratch);
+  uint32_t *base = calloc(ports, sizeof *base);
+  CHECK(omx_clap_stage_aux_store(s, aout, ptrs, scratch, base, ports, channels) == 0, "the stage takes a store of %u outputs over %u channels",
+        ports, channels);
+}
+static void aux_in_store(struct omx_clap_aux_in *a, uint32_t ports, uint32_t channels) {
+  clap_audio_buffer_t *ains = calloc(1u + ports, sizeof *ains);
+  float **ptrs = calloc(channels, sizeof *ptrs);
+  uint32_t *base = calloc(ports, sizeof *base);
+  CHECK(omx_clap_aux_in_store(a, ains, ptrs, base, ports, channels) == 0, "the list takes a store of %u inputs over %u channels", ports, channels);
+}
+static void note_store(struct omx_clap_stage *s) { omx_clap_stage_note_store(s, calloc(1, sizeof(struct omx_clap_note_store))); }
 
 /* ---- the fake plugins: one instance shape, behaviour chosen by kind ---- */
 enum kind { K_PAD, K_CLOBBER, K_NAN, K_HOT, K_ERROR, K_CONSTANT, K_ALLOC, K_TALK, K_NOTES, K_DELAY };
@@ -567,6 +586,7 @@ static void t_events(void) {
   {
     const uint8_t on[3] = {0x90, 60, 100};
     g.st.note_inputs = 1, g.st.note_dialect = CLAP_NOTE_DIALECT_CLAP, g.st.note_dialects = CLAP_NOTE_DIALECT_CLAP;
+    note_store(&g.st);
     omx_clap_note_in(&g.st, 0, on, 3);
     CHECK(g.st.n_notes == 1, "a note on written ahead of the block (%u)", g.st.n_notes);
     fill(l, 64, 0.1f), fill(r, 64, 0.1f);
@@ -711,6 +731,8 @@ static void t_prime_wide(void) {
     wi[c] = win[c];
     wo[c] = wout[c];
   }
+  aux_out_store(&g.st, 1, 2);
+  aux_in_store(&a, 1, 1);
   CHECK(omx_clap_bind_aux(&g.st, scratch, 1, &aux_out) == 0 && omx_clap_bind_aux_in(&a, aux_silence, 1, &aux_in, bound, base) == 0 &&
             omx_clap_bind_wide(&g.st, wi, 6, wo, 6) == 0,
         "prime wide: one auxiliary output of 2, one auxiliary input of 1, six wide blocks a side");
@@ -883,6 +905,8 @@ static void ns_up(uint32_t inputs, uint32_t dialect, uint32_t dialects) {
   NS.bend_semitones = OMX_CLAP_BEND_SEMITONES_DEFAULT;
   NS.out_events.ctx = &NS;      // the stage's own sink, as omx_clap_stage_init sets it: the note ids' sink passes to it
   NS.out_events.try_push = omx_clap_out_push;
+  NS.aout = &NS.aout_main;
+  note_store(&NS);
 }
 
 static void ns_in(uint32_t time, const uint8_t *m, size_t n) { omx_clap_note_in(&NS, time, m, n); }
@@ -1614,9 +1638,11 @@ static void t_note_priority(void) {
         offsetof(struct omx_clap_stage, aux_bound_channels) == wide_end &&
         offsetof(struct omx_clap_stage, passthrough) == wide_end + sizeof NS.aux_bound_channels &&
         offsetof(struct omx_clap_stage, guard_off) == pass_end &&
-        sizeof(struct omx_clap_stage) == (tail_end + align - 1) / align * align &&
-        sizeof(struct omx_clap_stage) == (pass_end + align - 1) / align * align,
-        "releases_dropped follows start_refused (%zu), the wide bounce follows it (%zu), the ABI 14 and 15 words and the ABI 20 offset close it, in the old size: %zu",
+        offsetof(struct omx_clap_stage, aout_main) == (tail_end + _Alignof(clap_audio_buffer_t) - 1) / _Alignof(clap_audio_buffer_t) * _Alignof(clap_audio_buffer_t) &&
+        sizeof(struct omx_clap_stage) == (offsetof(struct omx_clap_stage, aux_cap_channels) + sizeof NS.aux_cap_channels + align - 1) / align * align &&
+        sizeof(struct omx_clap_stage) <= 8192u,
+        "releases_dropped follows start_refused (%zu), the wide bounce follows it (%zu), the ABI 14 and 15 words and the ABI 20 offset, then the ABI 23 "
+        "store's words close it; no auxiliary or note capacity inline, so within 8 KiB: %zu",
         offsetof(struct omx_clap_stage, releases_dropped), offsetof(struct omx_clap_stage, wide_in), sizeof(struct omx_clap_stage));
 
   for (d = 0; d < 3; d++) {
@@ -1729,6 +1755,7 @@ static void t_stale_events(void) {
   g.st.note_inputs = 1;
   g.st.note_dialect = CLAP_NOTE_DIALECT_CLAP;
   g.st.note_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI;
+  note_store(&g.st);
   omx_clap_note_in(&g.st, 90, NOTE_ON, sizeof NOTE_ON);
   omx_clap_note_in(&g.st, 91, SYSEX, sizeof SYSEX);
   CHECK(g.st.n_notes == 2 && g.st.n_sysex == 1, "two events queued (%u notes, %u sysex)", g.st.n_notes, g.st.n_sysex);
@@ -1751,6 +1778,7 @@ static void t_sysex_pool_resets(void) {
   g.st.note_inputs = 1;
   g.st.note_dialect = CLAP_NOTE_DIALECT_CLAP;
   g.st.note_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI;
+  note_store(&g.st);
   ramp(a, 64), ramp(b, 64), ramp(c, 64), ramp(d, 64);
   for (k = 0; k < OMX_CLAP_SYSEX_PER_BLOCK; k++) omx_clap_note_in(&g.st, k, SYSEX, sizeof SYSEX);
   CHECK(g.st.n_sysex == OMX_CLAP_SYSEX_PER_BLOCK, "the pool is full (%u)", g.st.n_sysex);
@@ -1780,6 +1808,11 @@ static void t_aux_bind_wide(void) {
   CHECK(omx_clap_stage_init(&g.st, &(struct omx_hosted_bounce){g.in_l, g.in_r, g.out_l, g.out_r, MAXB}, g.recs, QCAP) == 0, "aux: stage_init");
   for (uint32_t k = 0; k < 9; k++) scratch[k] = blocks[k];
   for (uint32_t k = 0; k < 6; k++) bufs[k] = side[k];  /* six: the 6-channel output reads them all */
+  CHECK(omx_clap_bind_aux(&g.st, scratch, 1, outs) == -1 && g.st.n_aux == 0,
+        "aux: a stage with no store holds no auxiliary output, and refuses one (ABI 23)");
+  aux_out_store(&g.st, 3, 8);
+  CHECK(omx_clap_bind_aux(&g.st, scratch, 3, outs) == -1, "aux: a store of 8 channels refuses three outputs over nine");
+  aux_out_store(&g.st, 3, 9);
   CHECK(omx_clap_bind_aux(&g.st, scratch, 3, outs) == 0, "aux: three outputs of 1, 6 and 2 channels over nine blocks");
   CHECK(g.st.n_aux == 3 && g.st.aout[1].channel_count == 1 && g.st.aout[2].channel_count == 6 && g.st.aout[3].channel_count == 2,
         "aux: the outputs keep their widths (%u, %u, %u)", g.st.aout[1].channel_count, g.st.aout[2].channel_count, g.st.aout[3].channel_count);
@@ -1791,6 +1824,10 @@ static void t_aux_bind_wide(void) {
 
   static float *bound[OMX_HOSTED_STAGE_AUX_INPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS];
   const uint32_t base[2] = {0, 4};
+  CHECK(omx_clap_bind_aux_in(&a, silence, 2, ins, bound, base) == -1, "aux: a list with no store refuses an auxiliary input (ABI 23)");
+  aux_in_store(&a, 1, 5);
+  CHECK(omx_clap_bind_aux_in(&a, silence, 2, ins, bound, base) == -1, "aux: a store of one input refuses two");
+  aux_in_store(&a, 2, 5);
   CHECK(omx_clap_bind_aux_in(&a, silence, 2, ins, bound, base) == 0, "aux: two inputs of 4 and 1 channels, none bound");
   CHECK(a.n_aux_in == 2 && a.ains[1].channel_count == 4 && a.ains[2].channel_count == 1, "aux: the inputs keep their widths");
   CHECK(a.ains[1].data32[3] == silence && a.ains[2].data32[0] == silence, "aux: an unbound channel reads the silence");
@@ -1847,6 +1884,7 @@ static void aux_rig_up_bound(struct rig *g, float (*scratch)[MAXB], int wide, fl
   CHECK(omx_clap_stage_init(&g->st, &(struct omx_hosted_bounce){g->in_l, g->in_r, g->out_l, g->out_r, MAXB}, g->recs, QCAP) == 0,
         "aux out: stage_init");
   CHECK(g->f.plugin.init(&g->f.plugin) && g->f.plugin.activate(&g->f.plugin, (double)g_rate, 1, MAXB), "aux out: init, activate");
+  aux_out_store(&g->st, 1, 2);
   CHECK(omx_clap_bind_aux(&g->st, sp, 1, &port) == 0, "aux out: one stereo auxiliary output");
   if (bind) omx_clap_set_aux_out(&g->st, 0, 2, bp);
   if (wide)

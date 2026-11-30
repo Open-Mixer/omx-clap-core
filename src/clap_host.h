@@ -72,7 +72,7 @@
 
 /** The version of the structures below, the stage's and the instance's. configure accepts this ABI only, at exactly the
  * size this header gives the configuration: a consumer built against another header is refused, not merged. */
-#define OMX_CLAP_CORE_ABI               21u
+#define OMX_CLAP_CORE_ABI               23u
 
 /** The most meters of clap.meters/1 an instance reads; a plugin declaring more has none in process (docs/meters.md). */
 #define OMX_CLAP_METER_COUNT_MAX        16u
@@ -426,11 +426,11 @@ struct omx_clap_instance
     struct omx_clap_port main_in,  ///< the main input port: channels 0 is none (a source)
                          main_out; ///< the main output port
     uint32_t aux_outputs;       ///< auxiliary output ports, after the main one
-    struct omx_clap_port aux_out[OMX_HOSTED_STAGE_AUX_OUTPUTS];  ///< each auxiliary output port, in the plugin's order
-    float *aux_out_bound[OMX_HOSTED_STAGE_AUX_OUTPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS];  ///< the caller's buffers per output channel,
-                                ///< port i's from aux_out_base[i]; NULL: the plugin writes its scratch
-    uint32_t aux_out_base[OMX_HOSTED_STAGE_AUX_OUTPUTS];  ///< where each auxiliary output's channels start in aux_out_bound
-    uint32_t aux_out_frames[OMX_HOSTED_STAGE_AUX_OUTPUTS];  ///< the frames each bound output holds
+    struct omx_clap_port *aux_out;  ///< each auxiliary output port, in the plugin's order; as many as it declares (ABI 23), NULL for none
+    float **aux_out_bound;      ///< the caller's buffers per output channel, port i's from aux_out_base[i]; NULL: the plugin
+                                ///< writes its scratch. As many as the declared ports' channels, NULL for none
+    uint32_t *aux_out_base;     ///< where each auxiliary output's channels start in aux_out_bound
+    uint32_t *aux_out_frames;   ///< the frames each bound output holds
     uint32_t note_inputs;       ///< 0 or 1; the dialect the host feeds it
     uint32_t note_dialect;  ///< the note dialect the host feeds the plugin
     uint32_t note_dialects;  ///< every dialect the note input's port declared, not just note_dialect
@@ -495,17 +495,17 @@ struct omx_clap_instance
 
     // the auxiliary inputs: one port each, and the caller's buffers bound to it (NULL: the silence)
     uint32_t aux_inputs;  ///< auxiliary input ports, after the main one
-    struct omx_clap_port aux_in[OMX_HOSTED_STAGE_AUX_INPUTS];  ///< each auxiliary input port, in the plugin's order
-    float *aux_in_bound[OMX_HOSTED_STAGE_AUX_INPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS];  ///< the caller's buffers per input channel,
-                                ///< port i's from aux_in_base[i]; NULL: the silence
-    uint32_t aux_in_base[OMX_HOSTED_STAGE_AUX_INPUTS];  ///< where each auxiliary input's channels start in aux_in_bound
-    uint32_t aux_in_frames[OMX_HOSTED_STAGE_AUX_INPUTS];  ///< the frames each bound input holds
+    struct omx_clap_port *aux_in;  ///< each auxiliary input port, in the plugin's order; as many as it declares (ABI 23), NULL for none
+    float **aux_in_bound;       ///< the caller's buffers per input channel, port i's from aux_in_base[i]; NULL: the silence.
+                                ///< As many as the declared ports' channels, NULL for none
+    uint32_t *aux_in_base;      ///< where each auxiliary input's channels start in aux_in_bound
+    uint32_t *aux_in_frames;    ///< the frames each bound input holds
     struct omx_clap_aux_in aux_list;  ///< the auxiliary inputs' process list
 
     // the plugin's clap.meters/1 (ABI 4): read once at open and fixed for the instance's life, so any thread reads them
     const struct clap_plugin_meters *meters;  ///< the plugin's clap.meters/1 extension, NULL when it has none read whole
     uint32_t meter_count;  ///< the meters declared, 0 with no extension
-    struct omx_clap_meter meter[OMX_CLAP_METER_COUNT_MAX];  ///< the declarations, meter_count of them
+    struct omx_clap_meter *meter;  ///< the declarations, meter_count of them; NULL with none (ABI 23)
 
     // what the plugin says of its parameters on its own (ABI 0.10): the values it moves and the gestures of its output
     // events, kept for the control thread, and the rescans it asked for
@@ -523,12 +523,14 @@ struct omx_clap_instance
 
     // the note ids, the MPE zone and the note ends of the stage (ABI 6): bound to it at activate, freed by the plugin's
     // NOTE_END or a hold of OMX_CLAP_NOTE_ID_HOLD_MS; the RT owns them, the control thread resets them holding the role
-    struct omx_clap_note_ids note_ids;  ///< fed by omx_clap_host_note_in
+    struct omx_clap_note_ids *note_ids;  ///< fed by omx_clap_host_note_in; held only while the plugin declares a note input
+                                         ///< (ABI 23), NULL otherwise
 
     // the plugin's note output (ABI 7): what it sends out on its first note output port inside process(), as MIDI, for
     // one reader (omx_clap_host_notes_out); the warm-up and params.flush on the control thread put nothing in it
     uint32_t note_outputs;  ///< the plugin's note output ports, read at open
-    struct omx_clap_note_out note_out;  ///< filled by the instance's output event list inside a processing block
+    struct omx_clap_note_out *note_out;  ///< filled by the instance's output event list inside a processing block; held only
+                                         ///< while the plugin declares a note output (ABI 23), NULL otherwise
 
     // the plugin's clap.voice-info (ABI 8): asked at every activate, which the extension requires, and kept until the
     // next one; read by the control thread only
@@ -627,6 +629,22 @@ struct omx_clap_instance
     uint32_t prop_seen;  ///< 1 once it was read for prop_seen_block
     uint32_t prop_n;  ///< 0 or 1: the block's property event, at index 0 and time 0
     omx_clap_event_property_t prop_ev;  ///< that event; its value points into the ring until the next block
+
+    // ABI 23: what the instance holds is what its plugin declares (omx-clap-core#277). The auxiliary ports' storage of each
+    // side is two blocks: the description (aux_in/aux_in_base, sized at describe from the ports the plugin counts) and the
+    // bindings (aux_in_bound, aux_in_frames and the process list's, sized after it from the ports and channels it declared,
+    // kept across a rescan that keeps them). The note input's storage (the block's notes, sysex and ids) is held while
+    // the plugin declares a note input, the note output's ring while it declares a note output. All are allocated and
+    // freed on the control thread, inactive; the RT only reads and writes inside them
+    void *aux_in_desc, *aux_out_desc;   ///< the description blocks, NULL with none
+    uint32_t aux_in_desc_cap, aux_out_desc_cap;  ///< the ports each description block holds
+    void *aux_in_bind, *aux_out_bind;   ///< the binding blocks, NULL with none
+    uint32_t aux_in_bind_ports, aux_in_bind_channels;   ///< the ports and channels the input binding block holds
+    uint32_t aux_out_bind_ports, aux_out_bind_channels; ///< the ports and channels the output binding block holds
+    clap_audio_buffer_t *aux_out_aout;  ///< in aux_out_bind: the stage's 1 + aux_out_bind_ports output buffers
+    float **aux_out_ptrs, **aux_out_scratch;    ///< in aux_out_bind: the stage's per-channel slots
+    uint32_t *aux_out_stage_base;       ///< in aux_out_bind: the stage's per-port bases
+    struct omx_clap_note_store *note_store;  ///< the stage's note storage while the plugin declares a note input, else NULL
 };
 
 
@@ -1386,7 +1404,7 @@ static inline void omx_clap_host_sleep_after(struct omx_clap_instance *in, clap_
         z->quiet_out_frames = 0;
         return;
     }
-    for (uint32_t i = 0; i < in->aux_inputs && i < OMX_HOSTED_STAGE_AUX_INPUTS; i++)
+    for (uint32_t i = 0; i < in->aux_inputs && in->aux_in_bound; i++)
         for (uint32_t c = 0; c < in->aux_in[i].channels; c++)
             if (in->aux_in_bound[in->aux_in_base[i] + c])
                 return;     // a side chain the host does not read for silence: never asleep
@@ -1398,7 +1416,7 @@ static inline void omx_clap_host_sleep_after(struct omx_clap_instance *in, clap_
     // too, so an instrument that sounds on silent input, or a reverb still ringing, is never put to sleep
     quiet_out = omx_clap_block_silent(l, r, n);
     z->quiet_out_frames = quiet_out ? z->quiet_out_frames + n : 0;
-    if (z->quiet_out_frames < z->quiet_min_frames || omx_clap_note_ids_live(&in->note_ids, in->stage.steady_time))
+    if (z->quiet_out_frames < z->quiet_min_frames || omx_clap_note_ids_live(in->note_ids, in->stage.steady_time))
         return;
     if (said == CLAP_PROCESS_SLEEP || (said == CLAP_PROCESS_CONTINUE_IF_NOT_QUIET && silent && quiet_out) ||
         (said == CLAP_PROCESS_TAIL && silent && quiet_out && atomic_load_explicit(&in->tail_frames, memory_order_relaxed) != UINT32_MAX &&
@@ -1494,7 +1512,7 @@ static inline int omx_clap_host_run_direct(struct omx_clap_instance *in, const f
  * carrying the instance's note ids and its MPE zone read (omx_clap_note_in_ids). */
 static inline void omx_clap_host_note_in(struct omx_clap_instance *in, uint32_t time, const uint8_t *data, size_t size)
 {
-    omx_clap_note_in_ids(&in->stage, &in->note_ids, &in->mpe_zones, time, data, size);
+    omx_clap_note_in_ids(&in->stage, in->note_ids, &in->mpe_zones, time, data, size);
 }
 
 /** RT right after omx_clap_host_run, in the same cycle, or one other thread that is the ring's only reader: take up to
@@ -1504,7 +1522,7 @@ static inline void omx_clap_host_note_in(struct omx_clap_instance *in, uint32_t 
 static inline uint32_t omx_clap_host_notes_out(struct omx_clap_instance *in, struct omx_clap_note_out_event *events,
                                                uint32_t capacity)
 {
-    return omx_clap_note_out_take(&in->note_out, events, capacity);
+    return in->note_out ? omx_clap_note_out_take(in->note_out, events, capacity) : 0u;
 }
 
 /** Any thread: read the instance's note input as MPE zone `zone` (OMX_CLAP_MPE_LOWER or OMX_CLAP_MPE_UPPER) with

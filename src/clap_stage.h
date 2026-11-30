@@ -215,17 +215,19 @@ struct omx_clap_stage
     float *in_ptrs[OMX_HOSTED_STAGE_PORT_CHANNELS],            ///< what the main input buffer's data32 points at: the legs, then the rest
           *out_ptrs[OMX_HOSTED_STAGE_PORT_CHANNELS];           ///< what the main output buffer's data32 points at: the legs, then the rest
     clap_audio_buffer_t ain;                            ///< distinct from the outputs, over the bounce
-    clap_audio_buffer_t aout[1 + OMX_HOSTED_STAGE_AUX_OUTPUTS];///< the main output, then one buffer per auxiliary output
+    clap_audio_buffer_t *aout;                          ///< the main output, then one buffer per auxiliary output: aout_main alone
+                                                        ///< until omx_clap_stage_aux_store hands it 1 + aux_cap of them (ABI 23)
     uint32_t n_aux;                                     ///< auxiliary output ports, after aout[0]
-    float *aux_ptrs[OMX_HOSTED_STAGE_AUX_OUTPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS];  ///< what each auxiliary output channel writes: the caller's
-                                                        ///< buffer or its scratch block, port i's from aux_base[i]
-    uint32_t aux_base[OMX_HOSTED_STAGE_AUX_OUTPUTS];           ///< where each auxiliary output's channels start in aux_ptrs
-    float *aux_scratch[OMX_HOSTED_STAGE_AUX_OUTPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS];  ///< each auxiliary output channel's own scratch block
+    float **aux_ptrs;                                   ///< aux_cap_channels: what each auxiliary output channel writes, the caller's
+                                                        ///< buffer or its scratch block, port i's from aux_base[i]; NULL with no store
+    uint32_t *aux_base;                                 ///< aux_cap: where each auxiliary output's channels start in aux_ptrs
+    float **aux_scratch;                                ///< aux_cap_channels: each auxiliary output channel's own scratch block
     clap_event_param_value_t events[OMX_HOSTED_STAGE_EVENTS_PER_BLOCK];   ///< this block's parameter events
     uint32_t n_events;                                  ///< the events in `events`
-    union omx_clap_note notes[OMX_HOSTED_STAGE_NOTES_PER_BLOCK];  ///< this block's notes, written ahead of it by the RT thread
+    union omx_clap_note *notes;                         ///< OMX_HOSTED_STAGE_NOTES_PER_BLOCK: this block's notes, written ahead of it by
+                                                        ///< the RT thread; NULL until omx_clap_stage_note_store binds them (ABI 23)
     uint32_t n_notes;                                   ///< the notes in `notes`
-    uint8_t sysex_bytes[OMX_CLAP_SYSEX_PER_BLOCK][OMX_CLAP_SYSEX_MAX_BYTES];  ///< the bytes this block's sysex slots point at
+    uint8_t (*sysex_bytes)[OMX_CLAP_SYSEX_MAX_BYTES];   ///< OMX_CLAP_SYSEX_PER_BLOCK: the bytes this block's sysex slots point at
     uint32_t n_sysex;                                   ///< the sysex messages in `sysex_bytes`
     _Atomic uint32_t notes_visible;                     ///< 1 only while the plugin is inside process()
     uint32_t note_inputs;                               ///< 0 or 1 note input
@@ -277,6 +279,11 @@ struct omx_clap_stage
     // guard that records the first change is the instance's, guard_off bytes after the stage (omx_clap_host_abi_clobber)
     uint32_t guard_off;                                 ///< bytes from the stage to the instance's guard; 0: a stage of its own,
                                                         ///< whose calls are guarded and not recorded
+    // ABI 23: the stage holds only what its plugin declares (omx-clap-core#277). The auxiliary outputs' and the notes'
+    // storage is the binder's, sized from the ports and note ports the plugin declares; a stage with none holds none
+    clap_audio_buffer_t aout_main;                      ///< the main output's buffer while no auxiliary store is bound: aout points here
+    uint32_t aux_cap;                                   ///< auxiliary output ports the bound store holds, 0 with none
+    uint32_t aux_cap_channels;                          ///< auxiliary output channels the bound store holds, 0 with none
 };
 
 /** the guard that records the plugin's clobbers: the instance's, or NULL for a stage of its own (ABI 20) */
@@ -446,16 +453,26 @@ _Static_assert((OMX_CLAP_NOTE_OUT_DEPTH & (OMX_CLAP_NOTE_OUT_DEPTH - 1u)) == 0, 
  */
 struct omx_clap_aux_in
 {
-    clap_audio_buffer_t ains[1 + OMX_HOSTED_STAGE_AUX_INPUTS]; ///< the main input (when there is one), then one per auxiliary input
+    clap_audio_buffer_t *ains;                          ///< 1 + cap: the main input (when there is one), then one per auxiliary input
     uint32_t n_aux_in;                                  ///< auxiliary input ports, after the main one
-    float *aux_in_ptrs[OMX_HOSTED_STAGE_AUX_INPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS];  ///< what each auxiliary input channel reads: the caller's
+    float **aux_in_ptrs;                                ///< cap_channels: what each auxiliary input channel reads, the caller's
                                                         ///< buffer or the silence, port i's from aux_in_base[i]
-    uint32_t aux_in_base[OMX_HOSTED_STAGE_AUX_INPUTS];         ///< where each auxiliary input's channels start in aux_in_ptrs
+    uint32_t *aux_in_base;                              ///< cap: where each auxiliary input's channels start in aux_in_ptrs
     float *aux_silence[2];                              ///< the zeroed block every unbound auxiliary input channel reads, twice
+    uint32_t cap;                                       ///< auxiliary input ports the store holds (omx_clap_aux_in_store), 0 none
+    uint32_t cap_channels;                              ///< auxiliary input channels the store holds, 0 none
+};
+
+/** The storage of a note input for one stage (ABI 23): a block's notes and the bytes its sysex slots point at. The binder
+ * gives it to a stage whose plugin declares a note input (omx_clap_stage_note_store); a stage without one holds none. */
+struct omx_clap_note_store
+{
+    union omx_clap_note notes[OMX_HOSTED_STAGE_NOTES_PER_BLOCK];            ///< a block's notes
+    uint8_t sysex_bytes[OMX_CLAP_SYSEX_PER_BLOCK][OMX_CLAP_SYSEX_MAX_BYTES];  ///< the bytes its sysex slots point at
 };
 
 _Static_assert(offsetof(struct omx_clap_stage, h) == 0, "the hosted core heads the CLAP stage");
-_Static_assert(sizeof(struct omx_clap_stage) <= 1u << 17, "stage within 128 KiB");
+_Static_assert(sizeof(struct omx_clap_stage) <= 1u << 13, "stage within 8 KiB: its auxiliary ports' and note input's storage is the binder's, sized to what the plugin declares (ABI 23)");
 
 
 /*
@@ -769,6 +786,7 @@ static inline int omx_clap_stage_init(struct omx_clap_stage *s, const struct omx
     if (omx_clap_queue_init(&s->queue, recs, rec_cap) != 0)
         return -1;
     s->passthrough = 0;
+    s->aout = &s->aout_main;                // no auxiliary output store yet: the main output's buffer alone
     s->in_ptrs[0] = s->h.in_l;
     s->in_ptrs[1] = s->h.in_r;
     s->out_ptrs[0] = s->h.out_l;
@@ -783,7 +801,50 @@ static inline int omx_clap_stage_init(struct omx_clap_stage *s, const struct omx
 }
 
 /**
- * Control thread, after init: the plugin's auxiliary output ports `ports` (up to OMX_HOSTED_STAGE_AUX_OUTPUTS of them, each
+ * Control thread, after init and before omx_clap_bind_aux (ABI 23): the storage of the auxiliary outputs the plugin
+ * declares, `ports` of them over `channels` channels in all: `aout` 1 + ports buffers, `ptrs` and `scratch` `channels`
+ * slots each and `base` `ports`, all the caller's and alive while the stage is. Sized to what the plugin declares, never
+ * to OMX_HOSTED_STAGE_AUX_OUTPUTS x OMX_HOSTED_STAGE_PORT_CHANNELS: a plugin with no auxiliary output binds none and
+ * the stage keeps its main output's buffer alone. Returns -1, binding nothing, on a store with a slot missing.
+ */
+static inline int omx_clap_stage_aux_store(struct omx_clap_stage *s, clap_audio_buffer_t *aout, float **ptrs, float **scratch,
+                                           uint32_t *base, uint32_t ports, uint32_t channels)
+{
+    if (s == NULL || ports > OMX_HOSTED_STAGE_AUX_OUTPUTS || channels > OMX_HOSTED_STAGE_AUX_OUTPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS
+        || (ports && (aout == NULL || base == NULL || channels == 0)) || (channels && (ptrs == NULL || scratch == NULL)))
+        return -1;
+    if (ports == 0)
+    {
+        s->aout = &s->aout_main;
+        s->aux_ptrs = s->aux_scratch = NULL;
+        s->aux_base = NULL;
+        s->aux_cap = s->aux_cap_channels = 0;
+        s->n_aux = 0;
+        return 0;
+    }
+    aout[0] = s->aout[0];
+    s->aout = aout;
+    s->aux_ptrs = ptrs;
+    s->aux_scratch = scratch;
+    s->aux_base = base;
+    s->aux_cap = ports;
+    s->aux_cap_channels = channels;
+    return 0;
+}
+
+/** Control thread, after init and before the first block (ABI 23): give the stage the storage of its note input, `store`,
+ * the caller's and alive while the stage is, or none with NULL. A stage with a note input and no store takes no note:
+ * each is counted in notes_dropped. */
+static inline void omx_clap_stage_note_store(struct omx_clap_stage *s, struct omx_clap_note_store *store)
+{
+    s->notes = store ? store->notes : NULL;
+    s->sysex_bytes = store ? store->sysex_bytes : NULL;
+    s->n_notes = 0;
+    s->n_sysex = 0;
+}
+
+/**
+ * Control thread, after init and omx_clap_stage_aux_store: the plugin's auxiliary output ports `ports` (up to the store's aux_cap of them, each
  * 1..OMX_HOSTED_STAGE_PORT_CHANNELS channels), `scratch[k]` one block for each of their channels in port order: the plugin
  * writes its scratch and nothing reads it until the caller hands a port its own buffers (omx_clap_set_aux_out). Returns
  * -1 on a width or a count the stage cannot hold.
@@ -793,12 +854,12 @@ static inline int omx_clap_bind_aux(struct omx_clap_stage *s, float *const *scra
 {
     uint32_t i, c, k = 0;
 
-    if (count > OMX_HOSTED_STAGE_AUX_OUTPUTS || (count && (scratch == NULL || ports == NULL)))
+    if (count > s->aux_cap || (count && (scratch == NULL || ports == NULL)))
         return -1;
     for (i = 0; i < count; i++)
     {
         if (ports[i].channels == 0 || ports[i].channels > OMX_HOSTED_STAGE_PORT_CHANNELS
-            || k + ports[i].channels > OMX_HOSTED_STAGE_AUX_OUTPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS)
+            || k + ports[i].channels > s->aux_cap_channels)
             return -1;
         s->aux_base[i] = k;
         for (c = 0; c < ports[i].channels; c++, k++)
@@ -851,8 +912,29 @@ static inline void omx_clap_set_aux_in(struct omx_clap_aux_in *a, uint32_t port,
 }
 
 /**
- * Control thread, after init and before the first block: the plugin's auxiliary input ports `ports` (up to
- * OMX_HOSTED_STAGE_AUX_INPUTS of them, each 1..OMX_HOSTED_STAGE_PORT_CHANNELS channels). `silence` is a zeroed block every channel
+ * Control thread, before omx_clap_bind_aux_in (ABI 23): the storage of the auxiliary inputs the plugin declares, `ports`
+ * of them over `channels` channels in all: `ains` 1 + ports buffers, `ptrs` `channels` slots and `base` `ports`, all the
+ * caller's and alive while the list is. A plugin with no auxiliary input binds none. Returns -1, binding nothing, on a
+ * store with a slot missing.
+ */
+static inline int omx_clap_aux_in_store(struct omx_clap_aux_in *a, clap_audio_buffer_t *ains, float **ptrs, uint32_t *base,
+                                        uint32_t ports, uint32_t channels)
+{
+    if (a == NULL || ports > OMX_HOSTED_STAGE_AUX_INPUTS || channels > OMX_HOSTED_STAGE_AUX_INPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS
+        || (ports && (ains == NULL || base == NULL || channels == 0 || ptrs == NULL)))
+        return -1;
+    a->ains = ports ? ains : NULL;
+    a->aux_in_ptrs = ports ? ptrs : NULL;
+    a->aux_in_base = ports ? base : NULL;
+    a->cap = ports;
+    a->cap_channels = ports ? channels : 0;
+    a->n_aux_in = 0;
+    return 0;
+}
+
+/**
+ * Control thread, after omx_clap_aux_in_store and before the first block: the plugin's auxiliary input ports `ports` (up to
+ * the store's cap of them, each 1..OMX_HOSTED_STAGE_PORT_CHANNELS channels). `silence` is a zeroed block every channel
  * reads until the caller binds its own; `bound` holds the caller's buffers, port i's channels from `base[i]` (NULL: none
  * bound, or a channel NULL: that one unbound), and `base` is NULL exactly when `bound` is. Returns -1 on a width or a
  * count the stage cannot hold.
@@ -862,14 +944,14 @@ static inline int omx_clap_bind_aux_in(struct omx_clap_aux_in *a, float *silence
 {
     uint32_t i, k = 0;
 
-    if (count > OMX_HOSTED_STAGE_AUX_INPUTS || (count && ports == NULL) || silence == NULL || (bound == NULL) != (base == NULL))
+    if (count > a->cap || (count && ports == NULL) || silence == NULL || (bound == NULL) != (base == NULL))
         return -1;
     a->aux_silence[0] = silence;
     a->aux_silence[1] = silence;
     for (i = 0; i < count; i++)
     {
         if (ports[i].channels == 0 || ports[i].channels > OMX_HOSTED_STAGE_PORT_CHANNELS
-            || k + ports[i].channels > OMX_HOSTED_STAGE_AUX_INPUTS * OMX_HOSTED_STAGE_PORT_CHANNELS)
+            || k + ports[i].channels > a->cap_channels)
             return -1;
         a->aux_in_base[i] = k;
         omx_clap_set_aux_in(a, i, ports[i].channels, bound ? &bound[base[i]] : NULL);
@@ -1140,7 +1222,7 @@ static inline union omx_clap_note *omx_clap_note_slot_for(struct omx_clap_stage 
     const uint32_t room = release ? OMX_HOSTED_STAGE_NOTES_PER_BLOCK : OMX_HOSTED_STAGE_NOTES_PER_BLOCK - OMX_CLAP_NOTES_RESERVED;
     union omx_clap_note *slot;
 
-    if (s->n_notes >= room)
+    if (s->n_notes >= room || s->notes == NULL)
     {
         omx_hosted_count(&s->notes_dropped, 1);
         if (release)
@@ -1617,7 +1699,7 @@ static inline void omx_clap_note_in_ids(struct omx_clap_stage *s, struct omx_cla
             omx_hosted_count(&s->notes_unmappable, 1);
             return;
         }
-        if (s->n_sysex >= OMX_CLAP_SYSEX_PER_BLOCK)
+        if (s->n_sysex >= OMX_CLAP_SYSEX_PER_BLOCK || s->sysex_bytes == NULL)
         {
             omx_hosted_count(&s->sysex_dropped, 1);
             return;

@@ -4,6 +4,16 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- An instance holds what its plugin declares (#277, ABI 23): the auxiliary ports of each side, their channels, the note
+  input's block storage and ids, the note output's ring and the meter declarations are sized from the plugin's own
+  description, at open, never to the limits (64 auxiliary ports of 64 channels a side, a note input every plugin may
+  have). The limits still refuse a plugin past them; they size nothing. A 2-in/2-out instance with no note port takes
+  45 584 B of heap with its plugin's own state, against 293 776 B before (struct omx_clap_instance 269 856 -> 22 112 B,
+  struct omx_clap_stage 86 176 -> 6 112 B, held under 8 KiB by a static assert). A stage of its own binds the storage it
+  uses: `omx_clap_stage_aux_store`, `omx_clap_aux_in_store`, `omx_clap_stage_note_store`; a note with no store is
+  counted dropped. `make test-footprint` (in test-stage) measures the heap through a malloc family the test defines and
+  fails the core built with OMX_CLAP_SABOTAGE_FIXED_CAPACITY; omx_clap_host_run still allocates nothing.
+
 - CI: a pull request into devel, and a dispatch off main, fetches plugin-hostd's devel (PLUGIN_HOSTD_BRANCH) and builds
   against the staging channel in every job and the release dry run, the condition plugin-hostd's own ci.yml uses; the
   staging-provenance guard allows a staged package under it alone (#234).

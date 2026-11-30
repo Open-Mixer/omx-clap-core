@@ -34,7 +34,7 @@ The latest release ships these packages, all from the same version:
 | What | Fedora | Debian |
 |---|---|---|
 | The host and the scanner: `omx-clap-host`, `omx-clap-scan`, their manual pages | `omx-clap-host` | `omx-clap-host` |
-| The hosting core, a shared library | `omx-clap` | `libomx-clap1` |
+| The hosting core, a shared library | `omx-clap` | `libomx-clap2` |
 | Headers, pkg-config file and ABI baseline to build a program on the core | `omx-clap-devel` | `libomx-clap-dev` |
 | The core's definitions in omx-contract's contract directory: hosting limits and codes, the host verbs | `omx-clap-contract` (noarch) | `omx-clap-contract` (all) |
 | Headers, pkg-config file and static library of the LV2 adapter, to link at build time (LV2 at run time is `omx-clap-host` with lilv) | `omx-clap-lv2-devel` | `libomx-clap-lv2-dev` |

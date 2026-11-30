@@ -91,14 +91,17 @@ def relations(root):
             bad.append("row 8 packaging/renamed.txt: %s is not <old rpm> <new rpm> <old deb> <new deb> <since>" % " ".join(f))
             continue
         old_rpm, new_rpm, old_deb, new_deb, since = f
-        want_rpm.add((new_rpm, "Obsoletes: %s < %s" % (old_rpm, since)))
+        # a soname major renames the DEB library package alone (libomx-clap1 -> libomx-clap2, Debian's policy); the RPM's
+        # name holds no soname and stays: its columns are "-" and it carries no relation
+        if old_rpm != "-" or new_rpm != "-":
+            want_rpm.add((new_rpm, "Obsoletes: %s < %s" % (old_rpm, since)))
         want_deb.add((new_deb, "Breaks: %s (<< %s~)" % (old_deb, since)))
         want_deb.add((new_deb, "Replaces: %s (<< %s~)" % (old_deb, since)))
-        if re.search(r"^(%%package -n|Name:)\s*%s\s*$" % re.escape(old_rpm), spec, re.M):
+        if old_rpm != "-" and re.search(r"^(%%package -n|Name:)\s*%s\s*$" % re.escape(old_rpm), spec, re.M):
             bad.append("row 8 spec: %s is renamed and still built" % old_rpm)
         if re.search(r"^Package:\s*%s\s*$" % re.escape(old_deb), control, re.M):
             bad.append("row 8 debian/control: %s is renamed and still built" % old_deb)
-        if re.search(r"^Provides:.*\b%s\b" % re.escape(old_rpm), spec, re.M):
+        if old_rpm != "-" and re.search(r"^Provides:.*\b%s\b" % re.escape(old_rpm), spec, re.M):
             bad.append("row 8 spec: Provides %s, an old name" % old_rpm)
         if re.search(r"^Provides:.*\b%s\b" % re.escape(old_deb), control, re.M):
             bad.append("row 8 debian/control: Provides %s, an old name" % old_deb)
@@ -110,8 +113,11 @@ def relations(root):
     have_deb = set()
     for pkg, lines in stanzas(control, r"^Package:\s*(\S+)").items():
         for line in lines:
-            if re.match(r"^(Breaks|Replaces|Conflicts):", line):
-                have_deb.add((pkg, " ".join(line.split())))
+            m = re.match(r"^(Breaks|Replaces|Conflicts):(.*)$", line)
+            if m:
+                # one field per relation kind in debian/control: each comma-separated package of it is one relation
+                for rel in m.group(2).split(","):
+                    have_deb.add((pkg, "%s: %s" % (m.group(1), " ".join(rel.split()))))
     # a relation before the first %package is the main package's: none is declared for it
     head = spec.split("%package", 1)[0]
     for n, line in enumerate(head.splitlines(), 1):
@@ -187,7 +193,8 @@ def self_test():
     # a rename's relation taken away is found: each line naming an old name dropped from a scratch copy
     for rel, line in (("packaging/omx-clap-host.spec", "Obsoletes: omx-clap-core-contract < 0.34.0\n"),
                       ("debian/control", "Breaks: libomx-clap-core-dev (<< 0.34.0~)\n"),
-                      ("debian/control", "Replaces: libomx-clap-core1 (<< 0.34.0~)\n")):
+                      ("debian/control", "Replaces: libomx-clap-core1 (<< 0.34.0~), libomx-clap1 (<< 0.37.0~)\n"),
+                      ("debian/control", ", libomx-clap1 (<< 0.37.0~)\nReplaces")):
         with tempfile.TemporaryDirectory() as tmp:
             scratch = os.path.join(tmp, "t")
             shutil.copytree(ROOT, scratch, ignore=shutil.ignore_patterns(".git", "build", "node_modules"))
@@ -215,7 +222,7 @@ def self_test():
                 failed += 1
     if failed:
         return 1
-    print("ok   no_backcompat self-test: each of %d old things planted is found, and each of 3 rename relations taken away" % len(cases))
+    print("ok   no_backcompat self-test: each of %d old things planted is found, and each of 4 rename relations taken away" % len(cases))
     return 0
 
 

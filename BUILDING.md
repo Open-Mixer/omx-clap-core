@@ -29,7 +29,7 @@ shows Wayland windows alone. `make test-jack-window-wl` checks such a build too,
 
     make test CLAP_TEST_PLUGIN=<some>.clap
 
-builds `libomx-clap.so.1`, checks its exports and the libraries it needs
+builds `libomx-clap.so.2`, checks its exports and the libraries it needs
 (`tests/exports.sh`), links `tests/core_link_test.c` to the installed library
 and runs it with the defaults, and runs the lifecycle test against a plugin without jack, and against
 `tests/fake.clap`, a plugin built for the test that carries the port
@@ -242,7 +242,7 @@ The core library
 ----------------
 
 The CLAP hosting core, everything that runs a plugin except the jack plumbing and
-the mod-host verbs, is a shared library of its own, `libomx-clap.so.1`, so that
+the mod-host verbs, is a shared library of its own, `libomx-clap.so.2`, so that
 a program that hosts CLAP plugins in its own process runs the same core. omx-clap-host
 and omx-clap-scan link it; a program that hosts plugins in its own process links the same file.
 
@@ -321,7 +321,7 @@ What a host differs in is a configuration, set once per process with
 | widest main port activation admits (`lane_channels`; 0 any) | 2 | 2 |
 | host name, vendor, url | omx-clap, Pau Aliagas | omx-clap-host, Pau Aliagas |
 
-The packages are `omx-clap` and `omx-clap-devel` (RPM), `libomx-clap1`
+The packages are `omx-clap` and `omx-clap-devel` (RPM), `libomx-clap2`
 and `libomx-clap-dev` (deb), built from the same tag as omx-clap-host, which
 depends on the library. Both require `omx-clap-contract` (RPM noarch, deb
 `Architecture: all`) at their own version: the files `make install` puts into
@@ -329,8 +329,11 @@ omx-contract's contract directory, which a program reads at run time.
 
 The version rule: a field is only ever appended to a structure and a function only
 added, and that is a new minor (`0.1.0` to `0.2.0`, the soname unchanged); a field or a
-function removed, moved or changed is a new soname major (`libomx-clap.so.1`, a new
-package name).
+function removed, moved or changed is a new soname major and a new Debian package
+name: ABI 23 (0.37.0, #277) moved the fields of the instance and the stage, so the
+library is `libomx-clap.so.2` in `libomx-clap2` (`libomx-clap.so.1` was `libomx-clap1`);
+the RPM package keeps its name, its generated `libomx-clap.so.2()` relation is what
+changed.
 
 The message ring
 ----------------

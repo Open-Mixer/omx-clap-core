@@ -123,9 +123,9 @@ def self_test(root):
             shutil.copytree(os.path.join(root, sub), os.path.join(t, sub))
         control = os.path.join(t, "debian", "control")
         text = open(control).read()
-        bare = re.sub(r"\s*libomx-clap1 \(= \$\{binary:Version\}\),", "", text)
-        held = re.sub(r"(Package: libomx-clap-dev\n(?:.*\n)*?Depends:)", r"\1 libomx-clap1 (= ${binary:Version}),", bare, count=1)
-        want = "libomx-clap-dev ships libomx-clap.so but does not depend on libomx-clap1"
+        bare = re.sub(r"\s*libomx-clap2 \(= \$\{binary:Version\}\),", "", text)
+        held = re.sub(r"(Package: libomx-clap-dev\n(?:.*\n)*?Depends:)", r"\1 libomx-clap2 (= ${binary:Version}),", bare, count=1)
+        want = "libomx-clap-dev ships libomx-clap.so but does not depend on libomx-clap2"
         open(control, "w").write(held)
         if any(want in p for p in deb_problems(t)):
             print("FAIL self-test: with the deb dependency stated it is still named")

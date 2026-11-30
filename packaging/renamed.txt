@@ -5,9 +5,12 @@
 # one in one transaction: the new RPM package carries `Obsoletes: <old rpm> < <since>`, the new DEB package
 # `Breaks: <old deb> (<< <since>~)` and `Replaces: <old deb> (<< <since>~)` (the packaging spec's §2.1 table). No
 # Provides of an old name: nothing is kept working under it. tests/no_backcompat.py holds the spec and debian/control
-# to exactly these rows, and refuses any other Breaks, Replaces, Conflicts or Obsoletes.
+# to exactly these rows, and refuses any other Breaks, Replaces, Conflicts or Obsoletes. A soname major renames the DEB
+# library package alone (Debian's policy: the package is named for the soname); the RPM columns are then "-", the RPM
+# package keeps its name and carries no relation. Each row is kept for one release after its <since>.
 #
 # old rpm               new rpm            old deb                 new deb            since
-omx-clap-core           omx-clap-libs      libomx-clap-core1       libomx-clap1       0.34.0
+omx-clap-core           omx-clap-libs      libomx-clap-core1       libomx-clap2       0.34.0
 omx-clap-core-devel     omx-clap-devel     libomx-clap-core-dev    libomx-clap-dev    0.34.0
 omx-clap-core-contract  omx-clap-contract  omx-clap-core-contract  omx-clap-contract  0.34.0
+-                     -                  libomx-clap1            libomx-clap2       0.37.0

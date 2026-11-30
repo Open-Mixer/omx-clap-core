@@ -196,7 +196,7 @@ make test-package
 %files -n omx-clap-libs
 %license COPYING
 %doc README.md
-%{_libdir}/libomx-clap.so.1
+%{_libdir}/libomx-clap.so.2
 %{_libdir}/libomx-clap.so.%{version}
 %{_datadir}/omx-clap/ts/
 

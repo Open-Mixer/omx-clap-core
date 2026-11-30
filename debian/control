@@ -47,14 +47,14 @@ Description: fixtures to test a program that drives omx-clap-host
  .
  Its documentation is on openmixer.org.
 
-Package: libomx-clap1
+Package: libomx-clap2
 Section: libs
 Architecture: any
 Multi-Arch: same
 Pre-Depends: ${misc:Pre-Depends}
 Depends: ${shlibs:Depends}, ${misc:Depends}, omx-clap-contract (= ${source:Version})
-Breaks: libomx-clap-core1 (<< 0.34.0~)
-Replaces: libomx-clap-core1 (<< 0.34.0~)
+Breaks: libomx-clap-core1 (<< 0.34.0~), libomx-clap1 (<< 0.37.0~)
+Replaces: libomx-clap-core1 (<< 0.34.0~), libomx-clap1 (<< 0.37.0~)
 Description: engine that runs CLAP plugins for omx-clap-host
  The library that loads and runs CLAP plugins: it checks a plugin before using
  it, activates and warms it up, keeps its parameters and saved state, and runs
@@ -68,7 +68,7 @@ Package: libomx-clap-dev
 Section: libdevel
 Architecture: any
 Multi-Arch: same
-Depends: libomx-clap1 (= ${binary:Version}), libomx-contract-dev, libomxdsp-dev, omx-panel-contract, omx-clap-contract (= ${source:Version}), clap-headers, ${misc:Depends}
+Depends: libomx-clap2 (= ${binary:Version}), libomx-contract-dev, libomxdsp-dev, omx-panel-contract, omx-clap-contract (= ${source:Version}), clap-headers, ${misc:Depends}
 Breaks: libomx-clap-core-dev (<< 0.34.0~)
 Replaces: libomx-clap-core-dev (<< 0.34.0~)
 Description: build a program that hosts CLAP plugins on libomx-clap

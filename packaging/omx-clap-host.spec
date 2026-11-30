@@ -323,6 +323,7 @@ the English source sentence.
   description, never to the 64x64 limits. A 2-in/2-out instance with no note
   port: 293 776 -> 45 552 B of heap. Consumers rebuild against the ABI 23
   headers.
+- The soname is libomx-clap.so.2 (ABI 23); every consumer rebuilds.
 
 * Sat Nov 28 2026 Pau Aliagas <linuxnow@gmail.com> - 0.36.1-1
 - param_of: a CLAP parameter is named by the symbol its parameter contract

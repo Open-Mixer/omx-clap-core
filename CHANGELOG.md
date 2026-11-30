@@ -15,6 +15,9 @@ Lines for the next release; the release moves them into debian/changelog and the
   uses: `omx_clap_stage_aux_store`, `omx_clap_aux_in_store`, `omx_clap_stage_note_store`; a note with no store is
   counted dropped. `make test-footprint` (in test-stage) measures the heap through a malloc family the test defines and
   fails the core built with OMX_CLAP_SABOTAGE_FIXED_CAPACITY; omx_clap_host_run still allocates nothing.
+- The soname rises with ABI 23: libomx-clap.so.2 (one base version node, OMX_CLAP_CORE_2), the DEB package libomx-clap2
+  (Breaks and Replaces libomx-clap1 << 0.37.0 for one release); the RPM omx-clap-libs keeps its name. A consumer built
+  against .so.1 is not satisfied by 0.37.0: every consumer rebuilds (openmixer included, which links libomx-clap).
 
 - CI: a pull request into devel, and a dispatch off main, fetches plugin-hostd's devel (PLUGIN_HOSTD_BRANCH) and builds
   against the staging channel in every job and the release dry run, the condition plugin-hostd's own ci.yml uses; the

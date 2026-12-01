@@ -2664,22 +2664,29 @@ int omx_clap_host_param_contract(struct omx_clap_instance *in, uint32_t *version
 int omx_clap_host_param_meaning(struct omx_clap_instance *in, clap_id id, struct omx_clap_param_meaning *meaning)
 {
     const struct pc_contract c = { in->contract, in->contract_count, in->contract_version, "" };
-    const omx_clap_param_contract_entry_t *entry = pc_entry(&c, id);
+    omx_clap_param_contract_entry_t entry;
     clap_param_info_t info;
 
-    if (!entry || info_of(in, id, &info) != 0)
+    if (pc_entry(&c, id, &entry) != 0 || info_of(in, id, &info) != 0)
         return -1;
     memset(meaning, 0, sizeof(*meaning));
     meaning->id = id;
-    memcpy(meaning->symbol, entry->symbol, sizeof(meaning->symbol));
-    meaning->unit = entry->unit;
-    meaning->scale = entry->scale;
-    meaning->step = entry->step;
+    memcpy(meaning->symbol, entry.symbol, sizeof(meaning->symbol));
+    meaning->unit = entry.unit;
+    meaning->scale = entry.scale;
+    meaning->step = entry.step;
     meaning->min = info.min_value;
     meaning->max = info.max_value;
     meaning->def = info.default_value;
     meaning->flags = info.flags;
     return 0;
+}
+
+int omx_clap_host_param_by_symbol(const struct omx_clap_instance *in, const char *symbol, clap_id *id)
+{
+    const struct pc_contract c = { in->contract, in->contract_count, in->contract_version, "" };
+
+    return pc_by_symbol(&c, symbol, id);
 }
 
 int omx_clap_host_param_described(struct omx_clap_instance *in, clap_id id, struct omx_clap_param_meaning *meaning)

@@ -4,6 +4,13 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- An instance keeps its parameter contract at the symbols' own length (#285): rows of id, unit, scale, step and the
+  symbol's offset, the symbols packed after the fingerprint, where it kept a 64-byte symbol field per parameter.
+  omx_clap_host_param_meaning answers the same entry, byte for byte (tests/clap_host_test's contract arms; with every
+  offset 0 they go red). openmixer's default strip as one linked CLAP (193 parameters): 78 184 -> 67 384 B of heap
+  per lane at 48, 96 and 192 kHz. `struct omx_clap_instance.contract` is now `struct omx_clap_contract_row *`, the
+  library's own; `omx_clap_host_param_by_symbol` (new, OMX_CLAP_CORE_0.38) is how a host finds a parameter by its
+  contract symbol, as mod-host's effects.c now does.
 - The output clamp only reads a leg already inside its ceiling (#283): one integer pass over the bits (|x| <= c
   exactly when the magnitude's bits are at most c's; a NaN's and an infinity's are above), which -O2 vectorizes, and
   the clamp's own pass only when a sample is past it. Bit-identical: tests/hosted_clamp_test adds legs inside the

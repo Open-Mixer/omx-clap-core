@@ -2228,19 +2228,6 @@ static const clap_event_header_t *param_in_get(const struct clap_input_events *l
     if (index < in->prop_n)
         return &in->prop_ev.header;   // time 0: before every event of the stage's list
     h = p->stage_in.get(&p->stage_in, index - in->prop_n);
-    clap_event_param_value_t *e;
-    const struct omx_clap_param_tag *tag;
-
-    if (!h || h->space_id != CLAP_CORE_EVENT_SPACE_ID || h->type != CLAP_EVENT_PARAM_VALUE)
-        return h;
-    e = (clap_event_param_value_t *)h;
-    tag = (const struct omx_clap_param_tag *)e->cookie;
-    if (tag < &p->tag[0] || tag >= &p->tag[2 * OMX_HOSTED_STAGE_PARAM_QUEUE_DEPTH])
-        return h;
-    e->cookie = tag->cookie;
-    e->header.type = (uint16_t)tag->type;
-    if (tag->type != CLAP_EVENT_PARAM_MOD)
-        e->header.size = sizeof(clap_event_param_gesture_t);
     return h;
 }
 
@@ -4650,22 +4637,15 @@ uint32_t omx_clap_host_param_events_dropped(const struct omx_clap_instance *in)
     return atomic_load_explicit(&in->param_out.dropped, memory_order_relaxed);
 }
 
-/* a modulation or a gesture of the host: queued like a write, after the same checks, its cookie the tag of the ring
- * position it takes (the control thread is the ring's one producer, so the position is the tail it reads), and no
- * shadow: the set value is what it was */
+/* a modulation or a gesture of the host: queued like a write, after the same checks, a record of its own kind carrying
+ * the plugin's cookie, and no shadow: the set value is what it was */
 static int param_push_tagged(struct omx_clap_instance *in, clap_id id, uint32_t type, double value, uint32_t needs)
 {
     clap_param_info_t info;
-    struct omx_clap_param_tag *tag;
-    uint32_t tail;
 
     if (info_of(in, id, &info) != 0 || !is_row(&info) || (info.flags & needs) != needs || !in->active)
         return -1;
-    tail = atomic_load_explicit(&in->stage.queue.tail, memory_order_relaxed);
-    tag = &in->param_in.tag[tail & (2 * OMX_HOSTED_STAGE_PARAM_QUEUE_DEPTH - 1u)];
-    tag->type = type;
-    tag->cookie = info.cookie;
-    return omx_clap_param_push(&in->stage, id, value, tag);
+    return omx_clap_param_push_kind(&in->stage, id, (uint16_t)type, value, info.cookie);
 }
 
 int omx_clap_host_param_modulate(struct omx_clap_instance *in, clap_id id, double amount)

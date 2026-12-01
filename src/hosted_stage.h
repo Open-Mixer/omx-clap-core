@@ -150,10 +150,11 @@ enum omx_hosted_verdict
 };
 
 /** One queued parameter write: a CLAP param id (or an LV2 control's index), its value in the plugin's own units, the
- * cookie get_info returned for the id. */
+ * cookie get_info returned for the id, and the kind of event it becomes. */
 struct omx_hosted_param_record
 {
     uint32_t id;                ///< the CLAP param id, or the LV2 control's index
+    uint32_t type;              ///< 0, a plain value; else the CLAP event type it becomes (a modulation, a gesture)
     double value;               ///< the value in the plugin's own units
     void *cookie;               ///< what get_info returned for the id
 };
@@ -464,8 +465,10 @@ static inline int omx_hosted_queue_init(struct omx_hosted_param_queue *q, struct
     return 0;
 }
 
-/** Control thread: enqueue one write. -1 when the ring is full or unbound. */
-static inline int omx_hosted_queue_push(struct omx_hosted_param_queue *q, uint32_t id, double value, void *cookie)
+/** Control thread: enqueue one record of `type` (0, a plain value; else the CLAP event type it becomes). -1 when the
+ * ring is full or unbound. */
+static inline int omx_hosted_queue_push_typed(struct omx_hosted_param_queue *q, uint32_t id, uint32_t type, double value,
+                                              void *cookie)
 {
     const uint32_t tail = atomic_load_explicit(&q->tail, memory_order_relaxed);
     const uint32_t head = atomic_load_explicit(&q->head, memory_order_acquire);
@@ -475,10 +478,17 @@ static inline int omx_hosted_queue_push(struct omx_hosted_param_queue *q, uint32
         return -1;
     r = &q->recs[tail & (q->cap - 1u)];
     r->id = id;
+    r->type = type;
     r->value = value;
     r->cookie = cookie;
     atomic_store_explicit(&q->tail, tail + 1u, memory_order_release);
     return 0;
+}
+
+/** Control thread: enqueue one plain write. -1 when the ring is full or unbound. */
+static inline int omx_hosted_queue_push(struct omx_hosted_param_queue *q, uint32_t id, double value, void *cookie)
+{
+    return omx_hosted_queue_push_typed(q, id, 0u, value, cookie);
 }
 
 /** RT: pop up to `max` records, handing each to `sink(ctx, record)` in order. Returns how many were handed over; the

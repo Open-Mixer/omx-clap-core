@@ -1140,6 +1140,13 @@ static inline int omx_clap_param_push(struct omx_clap_stage *s, clap_id id, doub
     return omx_clap_queue_push(&s->queue, id, value, cookie);
 }
 
+/** Control thread: enqueue a record that becomes a CLAP event of `type` (CLAP_EVENT_PARAM_MOD, a gesture's begin or
+ * end) carrying the plugin's `cookie`. -1: ring full. */
+static inline int omx_clap_param_push_kind(struct omx_clap_stage *s, clap_id id, uint16_t type, double value, void *cookie)
+{
+    return omx_hosted_queue_push_typed(&s->queue, id, type, value, cookie);
+}
+
 
 /*
 ************************************************************************************************************************
@@ -1147,16 +1154,18 @@ static inline int omx_clap_param_push(struct omx_clap_stage *s, clap_id id, doub
 ************************************************************************************************************************
 */
 
-/** RT: one queued write becomes one CLAP_EVENT_PARAM_VALUE in this block's event array. */
+/** RT: one queued record becomes one event in this block's event array: a CLAP_EVENT_PARAM_VALUE, or the kind the record
+ * names (a CLAP_EVENT_PARAM_MOD, laid out as a value with the amount in `value`; a gesture, its header and id). */
 static inline void omx_clap_event_sink(void *ctx, const struct omx_clap_param_record *r)
 {
     struct omx_clap_stage *s = (struct omx_clap_stage *)ctx;
     clap_event_param_value_t *e = &s->events[s->n_events++];
+    const uint16_t type = r->type ? (uint16_t)r->type : (uint16_t)CLAP_EVENT_PARAM_VALUE;
 
-    e->header.size = sizeof(*e);
+    e->header.size = type == CLAP_EVENT_PARAM_VALUE || type == CLAP_EVENT_PARAM_MOD ? sizeof(*e) : sizeof(clap_event_param_gesture_t);
     e->header.time = 0;
     e->header.space_id = CLAP_CORE_EVENT_SPACE_ID;
-    e->header.type = CLAP_EVENT_PARAM_VALUE;
+    e->header.type = type;
     e->header.flags = 0;
     e->param_id = r->id;
     e->cookie = r->cookie;

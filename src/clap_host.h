@@ -235,26 +235,17 @@ struct omx_clap_param_out
     struct omx_clap_param_event ring[OMX_CLAP_PARAM_OUT_DEPTH];  ///< the events
 };
 
-/** What a host record that is no plain value carries: the kind it becomes in the block (a CLAP_EVENT_PARAM_MOD, or a
- * gesture's begin or end) and the plugin's own cookie. Such a record rides the stage's parameter ring like a write, its
- * cookie pointing at its tag; the instance's input event list turns it into its kind when the plugin reads it. */
-struct omx_clap_param_tag
-{
-    uint32_t type;  ///< the CLAP event type the record becomes
-    void *cookie;  ///< the cookie get_info returned, which the event carries
-};
-
 /** The event space this host answers for OMX_CLAP_EVENT_SPACE_PROPERTIES in clap.event-registry (any id but the core's) */
 #define OMX_CLAP_HOST_PROPERTY_SPACE ((uint16_t)0x4F50)
 /** The bytes of an instance's property ring: four values of the largest size, with their ids and headers */
 #define OMX_CLAP_HOST_PROPERTY_RING_BYTES 32768u
 
-/** The instance's input event list over the stage's: the stage's own list, and one tag per ring position over two laps
- * of the ring, so a tag is written again only once the block that read it is long over. */
+/** The instance's input event list over the stage's: the stage's own list, with the property a set put in front of it.
+ * A modulation or a gesture is a record of its own kind in the stage's ring (omx_clap_param_push_kind), so no tag is
+ * kept here. */
 struct omx_clap_param_in
 {
     clap_input_events_t stage_in;  ///< the stage's own list, which this one reads through
-    struct omx_clap_param_tag tag[2 * OMX_HOSTED_STAGE_PARAM_QUEUE_DEPTH];  ///< the tags, by ring position modulo two laps
 };
 
 /** What a parameter's value means, from the plugin's org.openmixer.param-contract/1 (its symbol, unit, scale and step)

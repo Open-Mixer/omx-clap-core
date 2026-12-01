@@ -4,6 +4,14 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- A modulation or a gesture is a record of its own kind (#287): the CLAP event type rides in the record's padding (0 a
+  plain value) and the stage's event sink builds that event with the plugin's cookie, where the instance kept 512 tags
+  (8 KB) to rewrite a value event when the plugin read it. `omx_clap_param_push_kind` and `omx_hosted_queue_push_typed`
+  are the typed pushes; `struct omx_clap_param_tag` is gone and `struct omx_clap_param_in` keeps the stage's list only.
+  tests/clap_stage_test: a typed record becomes its kind with its cookie, a plain write in the same slot a lap later is
+  a value (red with the type left in the slot); tests/clap_host_test's modulation and gesture arms go red with every
+  record a value. openmixer's default strip as one linked CLAP: 67 384 -> 59 192 B of heap per lane at 48, 96 and
+  192 kHz.
 - An instance keeps its parameter contract at the symbols' own length (#285): rows of id, unit, scale, step and the
   symbol's offset, the symbols packed after the fingerprint, where it kept a 64-byte symbol field per parameter.
   omx_clap_host_param_meaning answers the same entry, byte for byte (tests/clap_host_test's contract arms; with every

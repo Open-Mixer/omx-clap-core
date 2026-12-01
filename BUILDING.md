@@ -111,7 +111,7 @@ packets into their `midi_in` ports of PipeWire's raw UMP type; what each plugin
 was handed is read back value for value and frame for frame
 (`tests/ump_log_check.py`).
 
-    make test-jack-ump-alsa [JACK2_LIBDIR=/usr/lib64]
+    make test-jack-ump-alsa [JACK2_LIBDIR=<dir>]
 
 runs `tests/jack_ump_alsa_e2e.sh`, on a desk (`tests/desk_only.tsv`): jackd
 with the dummy driver, the host with `OMX_CLAP_UMP_INPUT=alsa`, the same three
@@ -119,8 +119,9 @@ loggers read from their ports on the host's sequencer client, and
 `tests/ump_seq_send`, a virtual UMP MIDI 2.0 device, scheduling the same nine
 packets on a queue of its own; each event's frame is checked against the time
 the device played it at. It needs `/dev/snd/seq` on a kernel that takes UMP
-clients (6.5 or later) and jackd; `JACK2_LIBDIR` names the directory of jack2's
-libjack where the default one is PipeWire's.
+clients (6.5 or later) and jackd; `JACK2_LIBDIR` names a directory of links to
+jack2's `libjack.so.0` and `libjackserver.so.0` alone, where the default ones are
+PipeWire's.
 
     make test-jack-transport
 

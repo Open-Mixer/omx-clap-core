@@ -1560,7 +1560,8 @@ tests/jack_notes_out_probe: tests/jack_notes_out_probe.c
 # the MIDI 2.0 input from the ALSA sequencer, end to end (plugin-hostd#363): jackd with the dummy driver, the host with
 # OMX_CLAP_UMP_INPUT=alsa, the logging fixture in three dialects and a virtual UMP MIDI 2.0 device playing into their
 # sequencer ports; every event read back value for value and frame for frame. Needs /dev/snd/seq on a kernel that takes
-# UMP clients, jackd (jack2) and alsa-lib (tests/desk_only.tsv); JACK2_LIBDIR where the default libjack is PipeWire's
+# UMP clients, jackd (jack2) and alsa-lib (tests/desk_only.tsv); JACK2_LIBDIR, links to jack2's libjack and
+# libjackserver alone, where the default ones are PipeWire's
 test-jack-ump-alsa: $(PROG) tests/fake_event_log.clap tests/ump_seq_send
 	./tests/jack_ump_alsa_e2e.sh
 

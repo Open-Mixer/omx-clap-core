@@ -14,8 +14,9 @@
 # the test runs, and connect to nothing else.
 #
 # OMX_CLAP_HOST:    the binary (default ./omx-clap-host)
-# JACK2_LIBDIR:     a directory put first on LD_LIBRARY_PATH, whose libjack.so.0 is jack2's (a machine whose default
-#                   libjack is PipeWire's: /usr/lib64 on Fedora with pipewire-jack-audio-connection-kit-libs)
+# JACK2_LIBDIR:     a directory put first on LD_LIBRARY_PATH holding links to jack2's libjack.so.0 and libjackserver.so.0
+#                   alone, on a machine whose default ones are PipeWire's (Fedora with pipewire-jack-audio-connection-kit-libs);
+#                   never /usr/lib64 itself, which puts every installed library before the host's own
 # UMP_E2E_PORT:     the socket port (default 5571)
 # UMP_E2E_SLACK:    the frames a packet may land from its scheduled time (default 8, a sixth of a millisecond at 48 kHz)
 

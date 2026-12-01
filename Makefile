@@ -600,7 +600,8 @@ TEST_MAIN_ONLY = test-layouts-sabotage \
     test-window-sabotage \
     test-thread-pool-sabotage \
     test-jack-params-ready-sabotage \
-    test-transport-sabotage
+    test-transport-sabotage \
+    test-ump-sabotage
 # the target starts a user, net, pid and mount namespace of its own: CI probes that the runner allows one first
 TEST_NS = test-socket
 # run on a desk, in no CI step: the targets of tests/desk_only.tsv, each with the narrowest piece of it a CI step runs
@@ -1061,6 +1062,30 @@ test-xrun-report: tests/xrun_report_test
 
 tests/xrun_report_test: tests/xrun_report_test.c src/xrun_report.h
 	$(CC) -Isrc $(CFLAGS) -Werror -pthread -o $@ $<
+
+# the MIDI 2.0 input's guards (plugin-hostd#363), each broken in a copy of src/clap_stage.h and t_ump of
+# tests/clap_stage_test.c seen red: a per-note expression that loses its note id, a velocity cut to 7 bits, a 32-bit
+# controller a MIDI 2.0 port is handed cut through MIDI 1.0, the downgrade sending a velocity that reads 0 (a note off),
+# a per-note bend moved off its frame, and message type 2 reading its data byte other than JACK MIDI's bytes
+test-ump-sabotage: tests/clap_stage_test.c src/clap_stage.h src/hosted_stage.h src/abi_guard.S
+	mkdir -p build/ump-sabotage
+	for arm in id velocity controller downgrade frame mt2; do \
+	    case $$arm in \
+	    id) sed -e 's|held >= 0 ? held : -1, (int16_t)channel, (int16_t)key, value|held >= 0 ? -1 : -1, (int16_t)channel, (int16_t)key, value|' src/clap_stage.h ;; \
+	    velocity) sed -e 's|(double)(w\[1\] >> 16) / 65535.0|(double)(w[1] >> 25) / 127.0|' src/clap_stage.h ;; \
+	    controller) sed -e 's|== CLAP_NOTE_DIALECT_MIDI2 \&\&$$|== CLAP_NOTE_DIALECT_MIDI2 \&\& s->n_notes > 999 \&\&|' src/clap_stage.h ;; \
+	    downgrade) sed -e 's|v7 ? v7 : 1u|v7|' src/clap_stage.h ;; \
+	    frame) sed -e 's|omx_clap_ump_note_expr(s, n, time, CLAP_NOTE_EXPRESSION_TUNING|omx_clap_ump_note_expr(s, n, 0, CLAP_NOTE_EXPRESSION_TUNING|' src/clap_stage.h ;; \
+	    mt2) sed -e 's|(uint8_t)(words\[0\] \& 0x7fu) }|(uint8_t)(words[0] \& 0x3fu) }|' src/clap_stage.h ;; \
+	    esac > build/ump-sabotage/clap_stage.h; \
+	    ! cmp -s src/clap_stage.h build/ump-sabotage/clap_stage.h || { echo "sabotage $$arm changed nothing"; exit 1; }; \
+	    rm -f build/ump-sabotage/test; \
+	    $(CC) -Ibuild/ump-sabotage -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror $(WRAP_ALLOC) -o build/ump-sabotage/test $< src/abi_guard.S -lm || \
+	        { echo "sabotage $$arm: the copy did not build"; exit 1; }; \
+	    if ./build/ump-sabotage/test > build/ump-sabotage/$$arm.log 2>&1; then echo "sabotage $$arm: test stayed green"; exit 1; fi; \
+	    grep -q '^FAIL tests/clap_stage_test.c' build/ump-sabotage/$$arm.log || { echo "sabotage $$arm: no FAIL line"; exit 1; }; \
+	    echo "sabotage $$arm: red as it should ($$(grep -c '^FAIL' build/ump-sabotage/$$arm.log) FAIL lines)"; \
+	done
 
 # the sabotage of each guard: a report with no once-a-second limit, one that writes a count already written, one that
 # loses a count to a plain increment: each reds the test. The plain increment is a load, the test's rendezvous and a

@@ -406,6 +406,60 @@ semitones on the members and 2 on the master, MPE's defaults, until RPN 0 on
 that zone's master or one of its members sets another; the zone's own
 configuration message returns them to the defaults, and the other zone's stay.
 
+MIDI 2.0 (Universal MIDI Packet). A UMP input goes through the same layer
+(`omx_clap_ump_in_ids`, `omx_clap_host_ump_in`), the same note ids and the
+same MPE zones as MIDI 1.0. Message type 2 (MIDI 1.0 in a UMP) is read as
+its status and data bytes, exactly as the same bytes from JACK MIDI. Message
+type 4 (MIDI 2.0 channel voice) goes by the plugin's note dialect:
+
+- CLAP: a note on or off keeps its 16-bit velocity whole (velocity / 65535;
+  a MIDI 2.0 note on of velocity 0 is a note on, as MIDI 2.0 says) and takes
+  or carries its note id. Per-note pitch bend is `TUNING` of that note's id,
+  48 semitones full scale (`OMX_CLAP_UMP_NOTE_BEND_SEMITONES`, MPE's member
+  default; a per-note bend sensitivity the device sends is not read). Poly
+  pressure is `PRESSURE` of that note. The registered per-note controllers
+  that have a CLAP expression become it on that note's id: #1 modulation
+  `VIBRATO`, #7 volume `VOLUME` (twice the value's fraction, so the centre
+  `0x80000000` is unity and the top +6 dB), #10 pan `PAN`, #11 expression
+  `EXPRESSION`, #74 brightness `BRIGHTNESS`; 0 to 1 is the 32-bit value over
+  `0xffffffff`. #3 (pitch 7.25) is not mapped: CLAP holds one `TUNING` per
+  note, which per-note pitch bend drives. Channel pitch bend and channel
+  pressure keep 32 bits: per note in an MPE zone, channel-wide otherwise
+  (bend times the stage's bend range); controller 74 in a zone is per-note
+  `BRIGHTNESS` at 32 bits. The MPE configuration message and RPN 0 arrive as
+  registered controllers and set the zones as their MIDI 1.0 form does. Every
+  other controller and a program change go as their MIDI 1.0 form would,
+  except that a port that declares MIDI 2.0 and not MIDI takes them unchanged
+  as MIDI 2.0 (all 32 bits). An assignable per-note controller, another
+  registered one, per-note management and the relative controllers go
+  unchanged as MIDI 2.0 when the port declares it, and are counted as
+  unmappable when it does not; a note's attribute (pitch 7.9 among them) is
+  counted, and the note plays.
+- MIDI 2.0: the packet unchanged, as `CLAP_EVENT_MIDI2`.
+- MIDI and MIDI MPE (the MIDI 1.0 fallback): the standard MIDI 2.0 to 1.0
+  downgrade (`omx_clap_midi1_from_midi2`), then read as those bytes. What is
+  lost: velocity from 16 to 7 bits (a note on that would read 0 is sent with
+  velocity 1, never as a note off), controllers, poly and channel pressure
+  from 32 to 7 bits, pitch bend from 32 to 14 bits, a registered or
+  assignable controller to 14 bits (RPN 101/100 or NRPN 99/98, then data
+  entry 6 and 38), a note's attribute; per-note pitch bend, the per-note
+  controllers, per-note management and the relative controllers have no
+  MIDI 1.0 form and are counted as unmappable. A program change with its
+  bank valid is bank select MSB and LSB, then the program. Channels stay as
+  they are: nothing is merged.
+
+Utility (JR timestamps), system and stream packets are dropped as a MIDI 1.0
+real-time byte is; sysex and every other packet type are counted as
+unmappable. The UMP group is not read: every group's channels are the
+input's sixteen. A MIDI 2.0 release keeps the release reserve its MIDI 1.0
+form has (`omx_clap_midi2_is_release`).
+
+Passes, UMP to CLAP: note on and off with 16-bit velocity, per-note pitch bend, poly pressure, per-note controllers 1 7 10 11 74, channel pitch bend and pressure at 32 bits.
+Counts, UMP to CLAP only: another per-note controller, per-note management, relative controllers, a note attribute, sysex.
+Passes, UMP to MIDI and MIDI MPE: every channel voice message with a MIDI 1.0 form, downgraded.
+Counts, UMP to MIDI and MIDI MPE: per-note controllers, per-note pitch bend, per-note management, relative controllers, sysex.
+Passes, UMP to MIDI 2.0: every MIDI 2.0 channel voice message unchanged.
+
 A cycle takes 256 messages (`OMX_HOSTED_STAGE_NOTES_PER_BLOCK`), and keeps the last
 128 of them (`OMX_CLAP_NOTES_RESERVED`) for releases: a note off, a note on
 with velocity 0, all sound off, reset all controllers, all notes off and the

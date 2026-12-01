@@ -83,6 +83,19 @@ X11_LIBS = $(shell $(PKG_CONFIG) --libs xcb)
 endif
 endif
 
+# the MIDI 2.0 input from the ALSA sequencer (--ump-input=alsa, plugin-hostd#363): alsa-lib 1.2.10 or later, found by
+# pkg-config and optional; without it (or with ALSA=0) the host builds and refuses --ump-input=alsa at start. ALSA_CFLAGS
+# and ALSA_LIBS given on the command line point it at headers and a library pkg-config does not know
+ifneq ($(ALSA),0)
+ifeq ($(shell $(PKG_CONFIG) --exists 'alsa >= 1.2.10' && echo true), true)
+ALSA_CFLAGS ?= $(shell $(PKG_CONFIG) --cflags alsa)
+ALSA_LIBS ?= $(shell $(PKG_CONFIG) --libs alsa)
+endif
+endif
+ifneq ($(ALSA_LIBS),)
+ALSA_DEFINE = -DOMX_CLAP_HOST_ALSA
+endif
+
 # plugin the test loads
 CLAP_TEST_PLUGIN ?= /usr/lib/clap/omx-delay.clap
 
@@ -140,7 +153,7 @@ INCS = $(CRYPTO_CFLAGS) $(PROTOCOL_CFLAGS) $(PIN_CFLAGS) $(CLAP_CFLAGS) $(JACK_C
 LDFLAGS += -Wl,--no-undefined
 
 # source and object files
-SRC = src/main.c src/effects.c src/lv2_locate.c src/preset_file.c src/window.c
+SRC = src/main.c src/effects.c src/lv2_locate.c src/preset_file.c src/window.c src/ump_input.c
 OBJ = $(SRC:.c=.o)
 CORE_SRC = src/clap_host.c src/idle_hold.c src/clap_chain.c src/thread_pool.c
 CORE_OBJ = $(CORE_SRC:.c=.o) src/abi_guard.o
@@ -184,7 +197,7 @@ $(CORE_SO): $(CORE_SONAME)
 
 # linking rule: the LV2 adapter is linked in, and lilv is not: the adapter dlopens it on the first LV2 add
 $(PROG): $(OBJ) $(LV2_LIB) $(CORE_SO) $(PROTOCOL_LIB)
-	$(CC) $(OBJ) $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK) $(PROTOCOL_LIBS) $(PIN_LIBS) $(LDFLAGS) $(LIBS) $(X11_LIBS) -o $@
+	$(CC) $(OBJ) $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK) $(PROTOCOL_LIBS) $(PIN_LIBS) $(LDFLAGS) $(LIBS) $(X11_LIBS) $(ALSA_LIBS) -o $@
 
 ifneq ($(PROTOCOL_LIB),)
 $(PROTOCOL_LIB):
@@ -235,6 +248,14 @@ build/x11-choice: FORCE
 	@mkdir -p build
 	@echo '$(X11_CFLAGS)' | cmp -s - $@ || echo '$(X11_CFLAGS)' > $@
 
+# the sequencer's reader is the one object that names alsa-lib, made again whenever the choice changes
+src/ump_input.o: src/ump_input.c src/ump_input.h build/alsa-choice
+	$(CC) $(ALSA_CFLAGS) $(ALSA_DEFINE) $(INCS) $(CFLAGS) -c -o $@ $<
+
+build/alsa-choice: FORCE
+	@mkdir -p build
+	@echo '$(ALSA_CFLAGS) $(ALSA_DEFINE)' | cmp -s - $@ || echo '$(ALSA_CFLAGS) $(ALSA_DEFINE)' > $@
+
 # the host as X11=0 builds it, beside the default one, for the tests (#329): the window object with no X11 define, and
 # no xcb linked
 NOX11_PROG = build/nox11/$(PROG)
@@ -242,7 +263,7 @@ build/nox11/window.o: src/window.c
 	@mkdir -p build/nox11
 	$(CC) $(INCS) $(CFLAGS) -c -o $@ $<
 $(NOX11_PROG): $(filter-out src/window.o,$(OBJ)) build/nox11/window.o $(LV2_LIB) $(CORE_SO) $(PROTOCOL_LIB)
-	$(CC) $(filter-out src/window.o,$(OBJ)) build/nox11/window.o $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK) $(PROTOCOL_LIBS) $(PIN_LIBS) $(LDFLAGS) $(LIBS) -o $@
+	$(CC) $(filter-out src/window.o,$(OBJ)) build/nox11/window.o $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK) $(PROTOCOL_LIBS) $(PIN_LIBS) $(LDFLAGS) $(LIBS) $(ALSA_LIBS) -o $@
 
 # lv2/core names no CLAP header: its include path holds no CLAP directory
 # the adapter calls its plugins through its own copy of the guard (src/abi_guard.S), named apart by OMX_ABI_LV2
@@ -276,7 +297,14 @@ UDEVDIR = $(PREFIX)/lib/udev/rules.d
 # the test fixtures, in a directory of their own so no plugin scanner finds them
 TESTDIR = $(LIBEXECDIR)/$(PROG)/tests
 TEST_FIXTURES = tests/fake.clap tests/fake_compressor.clap tests/fault-14.clap tests/jack_meter_source tests/jack_identity \
-    tests/socket_conformance.py tests/fake_state.clap tests/fault-0.clap tests/clap_layout_pin
+    tests/socket_conformance.py tests/fake_state.clap tests/fault-0.clap tests/clap_layout_pin \
+    tests/fake_event_log.clap tests/jack_ump_probe tests/ump_log_check.py
+# the MIDI 2.0 input's (plugin-hostd#363): the logging plugin, the PipeWire JACK UMP source, the checker of what the
+# loggers were handed and, in a build with alsa-lib, the virtual UMP device on the ALSA sequencer, which plugin-hostd's
+# tests/clap-host/hostd_ump_e2e.sh drives through the daemon
+ifneq ($(ALSA_LIBS),)
+TEST_FIXTURES += tests/ump_seq_send
+endif
 
 # the library, its headers, the pkg-config file and the export list: what a program that hosts CLAP plugins builds against
 install-lib: $(CORE_SO) install-pc
@@ -545,7 +573,7 @@ docs-site: docs
 	cp docs/*.md $(DOCS_OUT)/docs/
 
 clean:
-	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/instance_footprint_test tests/instance_footprint_sabotage tests/instance_footprint_sabotage.log tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan
+	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/instance_footprint_test tests/instance_footprint_sabotage tests/instance_footprint_sabotage.log tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_ump_probe tests/ump_seq_send tests/ump_input_test tests/fake_event_log.clap tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan
 
 -include $(wildcard src/*.d lv2/*/*.d)
 
@@ -572,6 +600,7 @@ TEST_PLAIN = test-ci-runs-test-list \
     test-abi-guard \
     test-core \
     test-xrun-report-sabotage \
+    test-ump-input \
     test-effects-meter \
     test-effects-param-symbol \
     test-window \
@@ -1056,6 +1085,14 @@ test-state-root-sabotage: tests/state_root_test.c src/state_root.h
 	    echo "sabotage $$arm: red as it should"; \
 	done
 
+# the audio thread's half of the MIDI 2.0 input (plugin-hostd#363), closed form: a packet's place in its cycle, JACK's
+# microseconds to a frame, and the ring drained into the one note layer, a per-note bend on its note id at its frame
+test-ump-input: tests/ump_input_test
+	./tests/ump_input_test
+
+tests/ump_input_test: tests/ump_input_test.c src/ump_input.h src/omx_msgring.h src/clap_stage.h src/hosted_stage.h src/abi_guard.S
+	$(CC) -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror $(WRAP_ALLOC) -o $@ $< src/abi_guard.S -lm
+
 # the xrun count a worker reports (#371): what is due and when, and the count JACK's thread and the control thread share
 test-xrun-report: tests/xrun_report_test
 	./tests/xrun_report_test
@@ -1147,14 +1184,14 @@ test-window-sabotage: tests/window_test.c src/window.c src/window.h src/clap_hos
 # burst between two reads reaches output_set for a plugin that holds and is missed, and named unheld, for one that does
 # not; a reduction recovers by elapsed time; the clip word stays lit until cleared; a stopped monitor, and one whose
 # connection ended, is read zero times
-EFFECTS_METER_LINK = src/lv2_locate.o src/preset_file.o src/window.o $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK) $(PROTOCOL_LIBS) \
-    $(PIN_LIBS) $(LDFLAGS) $(LIBS) $(X11_LIBS)
+EFFECTS_METER_LINK = src/lv2_locate.o src/preset_file.o src/window.o src/ump_input.o $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK) $(PROTOCOL_LIBS) \
+    $(PIN_LIBS) $(LDFLAGS) $(LIBS) $(X11_LIBS) $(ALSA_LIBS)
 EFFECTS_METER_CC = $(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(INCS) $(CFLAGS) -Werror
 
 test-effects-meter: tests/effects_meter_test
 	./tests/effects_meter_test
 
-tests/effects_meter_test: tests/effects_meter_test.c src/effects.c src/effects.h src/meter_reader.h src/clap_host.h tests/test_util.h src/lv2_locate.o src/preset_file.o src/window.o $(LV2_LIB) $(CORE_SO) $(PROTOCOL_LIB)
+tests/effects_meter_test: tests/effects_meter_test.c src/effects.c src/effects.h src/meter_reader.h src/clap_host.h tests/test_util.h src/lv2_locate.o src/preset_file.o src/window.o src/ump_input.o $(LV2_LIB) $(CORE_SO) $(PROTOCOL_LIB)
 	$(EFFECTS_METER_CC) -o $@ $< $(EFFECTS_METER_LINK)
 
 # a CLAP parameter named by its contract's symbol as well as its id (param_get, param_set, param_info and the curve verbs'
@@ -1162,13 +1199,13 @@ tests/effects_meter_test: tests/effects_meter_test.c src/effects.c src/effects.h
 test-effects-param-symbol: tests/effects_param_symbol_test tests/fake.clap
 	./tests/effects_param_symbol_test tests/fake.clap
 
-tests/effects_param_symbol_test: tests/effects_param_symbol_test.c src/effects.c src/effects.h src/clap_host.h tests/test_util.h src/lv2_locate.o src/preset_file.o src/window.o $(LV2_LIB) $(CORE_SO) $(PROTOCOL_LIB)
+tests/effects_param_symbol_test: tests/effects_param_symbol_test.c src/effects.c src/effects.h src/clap_host.h tests/test_util.h src/lv2_locate.o src/preset_file.o src/window.o src/ump_input.o $(LV2_LIB) $(CORE_SO) $(PROTOCOL_LIB)
 	$(EFFECTS_METER_CC) -o $@ $< $(EFFECTS_METER_LINK)
 
 # the sabotage of each guard, in a copy of the sources: a reduction that is not stepped by elapsed time, a clip word that
 # is not latched, a clear that clears nothing, a stopped monitor that is still read, a monitor that outlives its
 # connection, a read that is not once per tick: each reds the test
-test-effects-meter-sabotage: tests/effects_meter_test.c src/effects.c src/meter_reader.h $(CORE_SO) $(LV2_LIB) src/lv2_locate.o src/preset_file.o src/window.o $(PROTOCOL_LIB)
+test-effects-meter-sabotage: tests/effects_meter_test.c src/effects.c src/meter_reader.h $(CORE_SO) $(LV2_LIB) src/lv2_locate.o src/preset_file.o src/window.o src/ump_input.o $(PROTOCOL_LIB)
 	rm -rf build/effects-meter-sabotage
 	for arm in step latch clear stop connection tick; do \
 	    mkdir -p build/effects-meter-sabotage/$$arm/src build/effects-meter-sabotage/$$arm/tests; \
@@ -1520,6 +1557,26 @@ test-jack-notes-out: $(PROG) tests/fake_synth.clap tests/jack_notes_out_probe bu
 tests/jack_notes_out_probe: tests/jack_notes_out_probe.c
 	$(CC) $(shell $(PKG_CONFIG) --cflags jack) $(CFLAGS) -Werror -o $@ $< $(shell $(PKG_CONFIG) --libs jack)
 
+# the MIDI 2.0 input from the ALSA sequencer, end to end (plugin-hostd#363): jackd with the dummy driver, the host with
+# OMX_CLAP_UMP_INPUT=alsa, the logging fixture in three dialects and a virtual UMP MIDI 2.0 device playing into their
+# sequencer ports; every event read back value for value and frame for frame. Needs /dev/snd/seq on a kernel that takes
+# UMP clients, jackd (jack2) and alsa-lib (tests/desk_only.tsv); JACK2_LIBDIR where the default libjack is PipeWire's
+test-jack-ump-alsa: $(PROG) tests/fake_event_log.clap tests/ump_seq_send
+	./tests/jack_ump_alsa_e2e.sh
+
+# the same nine packets from PipeWire's JACK raw UMP port (--ump-input=jack), in a PipeWire of its own; exact frames
+test-jack-ump-pw: $(PROG) tests/fake_event_log.clap tests/jack_ump_probe
+	./tests/jack_ump_pw_e2e.sh
+
+tests/jack_ump_probe: tests/jack_ump_probe.c
+	$(CC) $(shell $(PKG_CONFIG) --cflags jack) $(CFLAGS) -Werror -o $@ $< $(shell $(PKG_CONFIG) --libs jack)
+
+tests/fake_event_log.clap: tests/fake_event_log.c
+	$(CC) $(CLAP_CFLAGS) $(CFLAGS) -Werror -shared -o $@ $<
+
+tests/ump_seq_send: tests/ump_seq_send.c
+	$(CC) $(ALSA_CFLAGS) $(CFLAGS) -Werror -o $@ $< $(ALSA_LIBS)
+
 tests/jack_synth_probe: tests/jack_synth_probe.c
 	$(CC) $(shell $(PKG_CONFIG) --cflags jack) $(CFLAGS) -Werror -o $@ $< $(shell $(PKG_CONFIG) --libs jack) -lm
 
@@ -1674,9 +1731,9 @@ test-chain-host: $(PROG) tests/jack_identity tests/jack_latency_probe tests/fake
 # so it reports nothing (tests/chain_host_e2e.sh with CHAIN_HOST_STRESS rounds, the quantum changed all along)
 build/tsan/omx-clap-host: $(SRC) $(CORE_SRC) $(CORE_HEADERS) src/effects.h $(LV2_LIB) $(PROTOCOL_LIB)
 	mkdir -p build/tsan
-	$(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(INCS) $(X11_CFLAGS) $(DSP_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -fsanitize=thread -Wno-tsan \
+	$(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(INCS) $(X11_CFLAGS) $(ALSA_CFLAGS) $(ALSA_DEFINE) $(DSP_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -fsanitize=thread -Wno-tsan \
 	    -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u -o $@ $(SRC) $(CORE_SRC) src/abi_guard.S $(LV2_LIB) \
-	    $(CRYPTO_LIBS) $(PROTOCOL_LIBS) $(PIN_LIBS) $(LIBS) $(X11_LIBS)
+	    $(CRYPTO_LIBS) $(PROTOCOL_LIBS) $(PIN_LIBS) $(LIBS) $(X11_LIBS) $(ALSA_LIBS)
 
 test-chain-host-tsan: build/tsan/omx-clap-host tests/jack_identity tests/jack_latency_probe tests/fake.clap tests/fake_compressor.clap tests/fault-14.clap \
     build/lv2/omx-host-fixture.lv2/omx-host-fixture.so

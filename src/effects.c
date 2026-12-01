@@ -72,6 +72,7 @@
 #include "omx_clap_vocabulary.h"
 #include <plugin-hostd/plugin_hostd_protocol_vocabulary.h>
 #include "lv2_locate.h"
+#include "ump_input.h"
 #include "window.h"
 #include "xrun_report.h"
 #include "omx_msgring.h"
@@ -203,6 +204,9 @@ typedef struct EFFECT_T {
     jack_port_t *midi_port;
     struct omx_msgring note_ring;           // control thread -> audio thread: the note verbs' MIDI messages
     void *note_ring_buf;                    // its NOTE_RING_BYTES, NULL for a plugin that takes no notes
+    struct omx_msgring ump_ring;            // --ump-input=alsa: the sequencer's reader thread -> audio thread, its packets
+    void *ump_ring_buf;                     // its UMP_RING_BYTES, NULL with no sequencer port
+    int ump_port;                           // the instance's port on the host's sequencer client, while ump_ring_buf is set
     jack_port_t *midi_out_port;             // the plugin's note output, when it has one
     _Atomic uint32_t midi_out_full;         // messages midi_out had no room for
     struct omx_clap_instance *clap;
@@ -308,6 +312,7 @@ static int32_t g_idle_hold = INT32_MIN;      // --idle-hold; INT32_MIN until giv
 static int g_idle_hold_said;                 // the refusal, said on stderr once
 static int g_show_ui;                        // -S: every plugin's own window shown at its add (#180)
 static int g_thread_pool = EFFECTS_THREAD_POOL_QUALIFIED;  // --thread-pool: which plugins get the thread pool (#395)
+static int g_ump_input = UMP_INPUT_OFF;      // --ump-input: where the instances' notes come from (plugin-hostd#363)
 static uint64_t g_pool_late_seen;             // the pool's late count the last tick added to the xruns
 /* the control thread's idle ticks, counted by effects_idle */
 static uint32_t g_idle_ticks;
@@ -639,6 +644,18 @@ static void notes_out(effect_t *effect, jack_nframes_t nframes)
     }
 }
 
+/* JACK's clock for the sequencer's reader thread: it needs no client */
+static uint64_t ump_clock(void)
+{
+    return (uint64_t)jack_get_time();
+}
+
+/* audio thread: one packet of the sequencer's ring into the instance, at its frame of the cycle */
+static void ump_in(void *ctx, uint32_t frame, const uint32_t *words, size_t count)
+{
+    omx_clap_host_ump_in((struct omx_clap_instance *)ctx, frame, words, count);
+}
+
 /* one cycle inside the gate, from `inputs` to `outputs` (the main ports' channels: the JACK buffers of its own client,
  * a chain's blocks for a member and for an instance a member follows): `open` zero when the control thread shut it, and
  * the instance is then not read at all */
@@ -658,6 +675,17 @@ static void process_gated(effect_t *effect, const float *const *inputs, float *c
             omx_msgring_pop(&effect->note_ring);
         }
     }
+    if (open && effect->ump_ring_buf && effect->jack_client)
+    {
+        // --ump-input=alsa: the packets the sequencer's reader dated, each on the frame of this cycle it falls on, one
+        // period late so their spacing is kept (ump_input_place); one not yet due waits for the next cycle
+        jack_nframes_t cycle_frames;
+        jack_time_t cycle_usecs, next_usecs;
+        float period_usecs;
+
+        if (jack_get_cycle_times(effect->jack_client, &cycle_frames, &cycle_usecs, &next_usecs, &period_usecs) == 0)
+            ump_input_drain(&effect->ump_ring, cycle_frames, cycle_usecs, next_usecs, nframes, ump_in, effect->clap);
+    }
     if (open && effect->midi_port)
     {
         void *midi = jack_port_get_buffer(effect->midi_port, nframes);
@@ -666,8 +694,22 @@ static void process_gated(effect_t *effect, const float *const *inputs, float *c
         jack_nframes_t e;
 
         for (e = 0; e < count; e++)
-            if (jack_midi_event_get(&event, midi, e) == 0)
+        {
+            if (jack_midi_event_get(&event, midi, e) != 0)
+                continue;
+            if (g_ump_input == UMP_INPUT_JACK)
+            {
+                // PipeWire's raw UMP port: one packet per event, 32-bit words in the machine's order
+                uint32_t words[UMP_WORDS_MAX];
+
+                if (event.size < sizeof(uint32_t) || event.size > sizeof(words) || event.size % sizeof(uint32_t))
+                    continue;
+                memcpy(words, event.buffer, event.size);
+                omx_clap_host_ump_in(effect->clap, event.time, words, event.size / sizeof(uint32_t));
+            }
+            else
                 omx_clap_host_note_in(effect->clap, event.time, event.buffer, event.size);
+        }
     }
 
     // a cycle with the gate shut (a restart, a relayout or a resize deactivating the instance), the instance deactivated
@@ -1190,6 +1232,10 @@ static void instance_free(effect_t *effect)
     free(effect->clap_path);
     free(effect->gestures_open);
     free(effect->note_ring_buf);
+    // the port first: once it is closed the sequencer's reader no longer writes the ring
+    if (effect->ump_ring_buf)
+        ump_input_port_close(effect->ump_port);
+    free(effect->ump_ring_buf);
     effect_client_set(effect, NULL);
     memset(effect, 0, sizeof(effect_t));
 }
@@ -2127,6 +2173,22 @@ static void callbacks_set(effect_t *effect)
     jack_set_xrun_callback(effect->jack_client, xrun_cb, effect->jack_client);
 }
 
+/* the instance's note input on `client`: midi_in, of MIDI 1.0 bytes or with --ump-input=jack of PipeWire's raw UMP
+ * type; with --ump-input=alsa none, the instance's notes come from its sequencer port. 0, or -1 when JACK will not make it
+ * (a server without the UMP type among them: jack2 has none) */
+static int note_port_register(jack_client_t *client, int instance, jack_port_t **port)
+{
+    *port = NULL;
+    if (g_ump_input == UMP_INPUT_ALSA)
+        return 0;
+    *port = jack_port_register(client, MIDI_PORT_NAME, g_ump_input == UMP_INPUT_JACK ? UMP_JACK_PORT_TYPE : JACK_DEFAULT_MIDI_TYPE,
+                               JackPortIsInput, 0);
+    if (!*port && g_ump_input == UMP_INPUT_JACK)
+        fprintf(stderr, "effect_%d: the JACK server makes no port of type \"%s\" (--ump-input=jack needs PipeWire's JACK)\n",
+                instance, UMP_JACK_PORT_TYPE);
+    return *port ? 0 : -1;
+}
+
 /* a client of its own made ready for a chain's member, under the name the instance had: opened and its main and note
  * ports registered, but neither activated nor the instance's yet, so the head's cycle may still run the member
  * meanwhile: its auxiliary ports, which that cycle reads, come over in client_take. SUCCESS, or the error with nothing left open. */
@@ -2139,8 +2201,7 @@ static int client_ready(const effect_t *effect, own_client_t *own)
     if (!own->client)
         return ERR_JACK_CLIENT_CREATION;
     error = main_ports_register_on(effect, own->client, own->inputs, own->outputs);
-    if (error == SUCCESS && effect->clap->note_inputs
-        && !(own->midi_in = jack_port_register(own->client, MIDI_PORT_NAME, JACK_DEFAULT_MIDI_TYPE, JackPortIsInput, 0)))
+    if (error == SUCCESS && effect->clap->note_inputs && note_port_register(own->client, effect->instance, &own->midi_in) != 0)
         error = ERR_JACK_PORT_REGISTER;
     if (error == SUCCESS && effect->clap->note_outputs
         && !(own->midi_out = jack_port_register(own->client, MIDI_OUT_PORT_NAME, JACK_DEFAULT_MIDI_TYPE, JackPortIsOutput, 0)))
@@ -3104,12 +3165,17 @@ int effects_init(void)
     // the host has none (g_carrier)
     xrun_report_init(&g_xruns);
     g_started_ms = now_ms();
+    // --ump-input=alsa: the sequencer client is the host's before any instance; a host that cannot open it does not
+    // start, rather than play from midi_in what was asked of the sequencer
+    if (g_ump_input == UMP_INPUT_ALSA && ump_input_start(ump_clock) != 0)
+        return ERR_JACK_CLIENT_CREATION;
     return SUCCESS;
 }
 
 int effects_finish(void)
 {
     effects_remove(REMOVE_ALL);
+    ump_input_stop();
     window_finish();
     atomic_store_explicit(&g_carrier, NULL, memory_order_release);
     if (g_jack_global_client)
@@ -3276,8 +3342,7 @@ int effects_add(const char *uri, int instance, const char *client_name)
     // a member has no note port: its note verbs reach it through the ring, as they do a member that joined by a line
     if (effect->clap->note_inputs)
     {
-        if (!chain && !(effect->midi_port = jack_port_register(effect->jack_client, MIDI_PORT_NAME, JACK_DEFAULT_MIDI_TYPE,
-                                                               JackPortIsInput, 0)))
+        if (!chain && note_port_register(effect->jack_client, instance, &effect->midi_port) != 0)
         {
             error = ERR_JACK_PORT_REGISTER;
             goto error;
@@ -3287,6 +3352,29 @@ int effects_add(const char *uri, int instance, const char *client_name)
         {
             error = ERR_MEMORY_ALLOCATION;
             goto error;
+        }
+        // --ump-input=alsa: the notes come from a sequencer port of the instance's own, a member's too, whatever client
+        // runs its cycle; the ring is bound before the port exists, so the reader never finds a port without one
+        if (g_ump_input == UMP_INPUT_ALSA)
+        {
+            void *buf = malloc(UMP_RING_BYTES);
+
+            if (!buf || omx_msgring_init(&effect->ump_ring, buf, UMP_RING_BYTES) != 0)
+            {
+                free(buf);
+                error = ERR_MEMORY_ALLOCATION;
+                goto error;
+            }
+            effect->ump_ring_buf = buf;
+            effect->ump_port = ump_input_port_open(instance, &effect->ump_ring);
+            if (effect->ump_port < 0)
+            {
+                fprintf(stderr, "effect_%d: the sequencer makes no port for it\n", instance);
+                free(effect->ump_ring_buf);
+                effect->ump_ring_buf = NULL;
+                error = ERR_JACK_PORT_REGISTER;
+                goto error;
+            }
         }
     }
 
@@ -4853,13 +4941,21 @@ int effects_note_drops(int effect_id, char *reply, size_t size)
     return SUCCESS;
 }
 
-/* note_input: "resp 0 midi_in" for an instance that takes notes, "resp 0 -" for one that takes none */
+/* note_input: where an instance that takes notes reads them, its one note input: "resp 0 midi_in" (its JACK port, of
+ * MIDI 1.0 bytes, or of raw UMP with --ump-input=jack) or, with --ump-input=alsa, "resp 0 alsa-seq:<client>:<port>",
+ * its port on the host's sequencer client, which aconnect takes as it is; "resp 0 -" for one that takes none */
 int effects_note_input(int effect_id, char *reply, size_t size)
 {
+    char seq[48];
+    const effect_t *effect;
+
     if (!instance_exist(effect_id))
         return ERR_INSTANCE_NON_EXISTS;
+    effect = &g_effects[effect_id];
+    if (effect->ump_ring_buf)
+        snprintf(seq, sizeof(seq), UMP_SEQ_WORD_PREFIX "%d:%d", ump_input_client(), effect->ump_port);
     snprintf(reply, size, HOST_FIELDS_FMT(HOST_FIELDS_NOTE_INPUT),
-             g_effects[effect_id].note_ring_buf ? MIDI_PORT_NAME : HOST_WORD_NONE);
+             effect->ump_ring_buf ? seq : effect->note_ring_buf ? MIDI_PORT_NAME : HOST_WORD_NONE);
     return SUCCESS;
 }
 
@@ -4933,6 +5029,11 @@ int effects_transport_sync(const char *mode)
     if (!mode || !strcmp(mode, "link") || !strcmp(mode, "midi"))
         return ERR_INVALID_OPERATION;
     return SUCCESS;
+}
+
+void effects_set_ump_input(int mode)
+{
+    g_ump_input = mode;
 }
 
 void effects_follow_jack_transport(int on)

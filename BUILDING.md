@@ -25,7 +25,12 @@ the plugin opens its own connection to the compositor, so every build has it.
 Over X11 it needs xcb, found by `pkg-config xcb` (Fedora `libxcb-devel`, Debian
 `libxcb1-dev`); without it, or with `X11=0`, the host builds all the same and
 shows Wayland windows alone. `make test-jack-window-wl` checks such a build too,
-`build/nox11/omx-clap-host`, the one `X11=0` makes.
+`build/nox11/omx-clap-host`, the one `X11=0` makes. The MIDI 2.0 input from
+the ALSA sequencer (`--ump-input=alsa`, plugin-hostd#363) needs alsa-lib 1.2.10
+or later, found by `pkg-config alsa` (Fedora `alsa-lib-devel`, Debian
+`libasound2-dev`); without it, or with `ALSA=0`, the host builds all the same
+and refuses `--ump-input=alsa` at start. `ALSA_CFLAGS` and `ALSA_LIBS` on the
+command line point the build at headers and a library pkg-config does not know.
 
     make test CLAP_TEST_PLUGIN=<some>.clap
 
@@ -49,7 +54,9 @@ must carry mod-audio/mod-host#113 (the OpenMixer build of it does); CI runs it.
 
 puts the fixtures a program that drives the worker tests itself against
 (`fake.clap`, `fake_compressor.clap`, `fault-14.clap`, `jack_meter_source`
-and `jack_identity`) in
+and `jack_identity`; for the MIDI 2.0 input, `fake_event_log.clap`,
+`jack_ump_probe`, `ump_log_check.py` and, in a build with alsa-lib,
+`ump_seq_send`) in
 `<PREFIX>/libexec/omx-clap-host/tests`; the omx-clap-host-tests package carries them.
 
     make install-fixtures DESTDIR=<root> PREFIX=/usr
@@ -86,6 +93,34 @@ runs `tests/jack_synth_e2e.sh` in the same kind of namespace: the host with
 `tests/jack_synth_probe`, the level that comes out of `out_<k>` measured
 before the note, at two velocities and after the note off, and the layouts
 the host refuses.
+
+    make test-ump-input test-ump-sabotage
+
+run the MIDI 2.0 input's closed-form tests (plugin-hostd#363):
+`tests/ump_input_test` (a packet's place in its JACK cycle, JACK's time to a
+frame, the ring drained into the note layer: a per-note bend on its note id at
+its frame) and every guard of `t_ump` in `tests/clap_stage_test.c` broken in a
+copy of `src/clap_stage.h` and seen red.
+
+    make test-jack-ump-pw
+
+runs `tests/jack_ump_pw_e2e.sh`: the host with `OMX_CLAP_UMP_INPUT=jack` in a
+PipeWire of its own, three instances of `tests/fake_event_log.clap` (the CLAP,
+MIDI and MIDI 2.0 dialects), and `tests/jack_ump_probe` writing nine MIDI 2.0
+packets into their `midi_in` ports of PipeWire's raw UMP type; what each plugin
+was handed is read back value for value and frame for frame
+(`tests/ump_log_check.py`).
+
+    make test-jack-ump-alsa [JACK2_LIBDIR=/usr/lib64]
+
+runs `tests/jack_ump_alsa_e2e.sh`, on a desk (`tests/desk_only.tsv`): jackd
+with the dummy driver, the host with `OMX_CLAP_UMP_INPUT=alsa`, the same three
+loggers read from their ports on the host's sequencer client, and
+`tests/ump_seq_send`, a virtual UMP MIDI 2.0 device, scheduling the same nine
+packets on a queue of its own; each event's frame is checked against the time
+the device played it at. It needs `/dev/snd/seq` on a kernel that takes UMP
+clients (6.5 or later) and jackd; `JACK2_LIBDIR` names the directory of jack2's
+libjack where the default one is PipeWire's.
 
     make test-jack-transport
 

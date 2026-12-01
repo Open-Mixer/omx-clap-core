@@ -13,6 +13,15 @@ Lines for the next release; the release moves them into debian/changelog and the
   MIDI 1.0 form counted unmappable. tests/clap_stage_test t_ump, closed form at 6 rates, no RT allocation;
   `make test-ump-sabotage` reds it six ways (note id lost, velocity cut to 7 bits, 32-bit controller cut, downgrade
   sending velocity 0, per-note bend off its frame, message type 2 misread).
+- omx-clap-host reads MIDI 2.0 (plugin-hostd#363): `--ump-input=<off|alsa|jack>`, its default `$OMX_CLAP_UMP_INPUT`
+  (how a worker plugin-hostd starts gets it). `alsa`: one ALSA sequencer client in UMP MIDI 2.0 mode, a port
+  `effect_<N>` per instance and no `midi_in`; a reader thread dates each packet in JACK's clock and a lock-free ring
+  hands it to the audio thread, which places it on its frame one period late (`src/ump_input.h`). `jack`: `midi_in` of
+  PipeWire's `32 bit raw UMP` type. `note_input` answers `alsa-seq:<client>:<port>` or `midi_in`: one place only.
+  Built with alsa-lib >= 1.2.10 when pkg-config finds it (`ALSA=0` drops it). tests/ump_input_test (closed form);
+  `make test-jack-ump-pw` (PipeWire, frames exact) and `make test-jack-ump-alsa` (desk: jackd dummy, a virtual UMP
+  device, frames within 1 of the schedule at 48 kHz): per-note bend +24 on its note id 480 frames after the note on,
+  velocity 0xabcd and 32-bit values uncut, the MIDI dialect downgraded, MIDI 2.0 word for word.
 
 - A modulation or a gesture is a record of its own kind (#287): the CLAP event type rides in the record's padding (0 a
   plain value) and the stage's event sink builds that event with the plugin's cookie, where the instance kept 512 tags

@@ -476,7 +476,8 @@ Nothing is allocated or locked on the audio thread.
 A controller that is not a jack client plays an instrument through the
 socket with the note verbs it shares with plugin-hostd (`contract.d/omx-clap/omx-clap.json`). `note_input <N>` answers
 `resp 0 midi_in` for an instance that takes notes and `resp 0 -` for one
-that takes none. `note_on <N> <channel> <key> <velocity>`,
+that takes none; with `--ump-input=alsa` an instance that takes notes answers
+`resp 0 alsa-seq:<client>:<port>` instead (below). `note_on <N> <channel> <key> <velocity>`,
 `note_off <N> <channel> <key> <velocity>` and `all_notes_off <N>` (controller
 123 on each of the 16 channels) answer `resp 0`, `-513` for an instance that
 takes no notes, and `-902` for a word out of MIDI's range (channel 0 to 15,
@@ -487,6 +488,32 @@ empties at the start of its next cycle, at its first frame and ahead of what
 release reserve and `note_drops` hold for both. A verb the ring has no room
 for (512 messages, which only a stopped graph fills) is not queued at all
 and answers `-517`, plugin-hostd's code for a full note queue.
+
+Where the notes come from: `--ump-input=<off|alsa|jack>`, or the environment
+variable `OMX_CLAP_UMP_INPUT` when the option is not given (how a worker that
+plugin-hostd starts gets it: the worker inherits the daemon's environment). It
+is the host's, for every instance, and each instance reads one place only, so
+a device is never played twice (plugin-hostd#363):
+
+- `off` (the default): `midi_in`, a JACK port of MIDI 1.0 bytes, as above.
+- `alsa`: the host opens one ALSA sequencer client, `omx-clap-host`, in UMP
+  MIDI 2.0 mode (alsa-lib 1.2.10 and kernel 6.5 or later; a host that cannot
+  open it does not start), and each instance that takes notes gets a port of
+  its own on it, `effect_<N>`, and no `midi_in`. `note_input <N>` answers
+  `resp 0 alsa-seq:<client>:<port>`, which `aconnect <device> <client>:<port>`
+  takes as it is. A MIDI 1.0 device connected to it reaches the plugin through
+  the sequencer's own conversion. A reader thread, never the audio thread,
+  takes each packet, dates it in JACK's clock (the sequencer's timestamp of
+  its arrival, against `jack_get_time`) and hands it to the audio thread
+  through a lock-free ring (`UMP_RING_BYTES`, 8 KiB, about 340 packets between
+  two cycles); the audio thread turns the time into a frame from its cycle's
+  times (`jack_get_cycle_times`) and lays the previous cycle's span on this one,
+  so every packet is one period late and their spacing is kept to the frame
+  (`src/ump_input.h`). The notes then go through the one layer above
+  (`omx_clap_host_ump_in`). The note verbs still reach the instance as before.
+- `jack`: `midi_in` is made with PipeWire's raw UMP type (`32 bit raw UMP`),
+  and each of its events is a UMP read through the same layer at its frame.
+  jack2 has no such type: an add on it fails, and the host says why.
 
 A second note input, or a note input that reads none of the CLAP, MIDI, MIDI MPE and MIDI 2.0 dialects,
 is refused at `add` with `resp -102` followed

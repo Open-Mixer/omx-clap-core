@@ -64,6 +64,7 @@
 #include "utils.h"
 #include "clap_chain.h"
 #include "quiet_death.h"
+#include "ump_input.h"
 
 
 /*
@@ -774,6 +775,7 @@ int main(int argc, char **argv)
         {"idle-hold", required_argument, 0, 'i'},
         {"show-ui", no_argument, 0, 'S'},
         {"thread-pool", required_argument, 0, 'T'},
+        {"ump-input", required_argument, 0, 'U'},
         {"version", no_argument, 0, 'V'},
         {"capabilities", no_argument, 0, 'C'},
         {"help", no_argument, 0, 'h'},
@@ -788,6 +790,21 @@ int main(int argc, char **argv)
     /* no plugin is loaded before this: with no display, Qt is given one that needs none, so a Qt-linked plugin
      * (synthv1) does not abort as it is instantiated; a platform the user set is kept */
     phd_headless_qt();
+    /* the MIDI 2.0 input's mode: the environment's (how plugin-hostd's workers get it), which --ump-input overrides */
+    {
+        const char *env = getenv(UMP_INPUT_ENV);
+        int mode;
+
+        if (env && *env)
+        {
+            if (!ump_input_word(env, &mode))
+            {
+                fprintf(stderr, UMP_INPUT_ENV "=%s: the UMP input is off, alsa or jack\n", env);
+                exit(EXIT_FAILURE);
+            }
+            effects_set_ump_input(mode);
+        }
+    }
     while ((opt = getopt_long(argc, argv, "nvp:f:s:tc:i:SVh", long_options, &opt_index)) != -1)
     {
         switch (opt)
@@ -856,6 +873,19 @@ int main(int argc, char **argv)
                 break;
             }
 
+            case 'U':
+            {
+                int mode;
+
+                if (!ump_input_word(optarg, &mode))
+                {
+                    fprintf(stderr, "--ump-input=%s: the UMP input is off, alsa or jack\n", optarg);
+                    exit(EXIT_FAILURE);
+                }
+                effects_set_ump_input(mode);
+                break;
+            }
+
             case 'V':
                 printf("%s version: %s\n", argv[0], VERSION);
                 exit(EXIT_SUCCESS);
@@ -881,7 +911,7 @@ int main(int argc, char **argv)
             case 'h':
                 printf(
                     "Usage: %s [-vhtS] [-p <port>] [-f <port>] [-s <dir>] [-c <channels>] [-i <off|us>]\n"
-                    "       [--thread-pool=<qualified|off|on>]\n"
+                    "       [--thread-pool=<qualified|off|on>] [--ump-input=<off|alsa|jack>]\n"
                     "  -v, --verbose                  verbose messages\n"
                     "  -p, --socket-port=<port>       socket port definition\n"
                     "  -f, --feedback-port=<port>     feedback port definition\n"
@@ -901,6 +931,12 @@ int main(int argc, char **argv)
                     "                                 qualified (default: those whose qualification grants\n"
                     "                                 it; none is granted on this command line yet, so all\n"
                     "                                 run serial), on (every plugin that asks) or off\n"
+                    "      --ump-input=<mode>         where each instance's notes come from, one place only:\n"
+                    "                                 off (default: midi_in, MIDI 1.0), alsa (a port of its\n"
+                    "                                 own on the host's ALSA sequencer client in UMP MIDI 2.0\n"
+                    "                                 mode; no midi_in is made) or jack (midi_in of PipeWire's\n"
+                    "                                 raw UMP type); note_input answers which; the default is\n"
+                    "                                 $" UMP_INPUT_ENV "\n"
                     "  -n, --nofork                   run in nonforking mode\n"
                     "  -V, --version                  print program version and exit\n"
                     "      --capabilities             print what a planner may ask of this host, one word a\n"

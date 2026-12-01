@@ -601,6 +601,31 @@ static void t_events(void) {
   CHECK(omx_clap_param_push(&s.st, 99, 1.0, NULL) == -1, "a full ring refuses the producer");
   run(&s, l, r, 64);
   CHECK(omx_clap_param_push(&s.st, 99, 1.0, NULL) == 0, "and takes it once the RT drained");
+
+  /* a record of its own kind becomes that event with the plugin's cookie; a plain write in the same slot a lap later is
+   * a value again (the ring holds QCAP records: the kinds fill a lap, the values the next) */
+  struct rig k;
+  int ck = 0;
+  rig_up(&k, K_PAD, 2, QCAP);
+  for (uint32_t i = 0; i < QCAP; i++)
+    CHECK(omx_clap_param_push_kind(&k.st, i, i & 1u ? CLAP_EVENT_PARAM_MOD : CLAP_EVENT_PARAM_GESTURE_BEGIN, 0.5, &ck) == 0,
+          "push a modulation or a gesture");
+  omx_clap_drain(&k.st);
+  int kinds = k.st.n_events == QCAP;
+  for (uint32_t i = 0; kinds && i < QCAP; i++) {
+    const clap_event_param_value_t *e = &k.st.events[i];
+    kinds = e->param_id == i && e->cookie == &ck
+            && (i & 1u ? e->header.type == CLAP_EVENT_PARAM_MOD && e->header.size == sizeof(clap_event_param_mod_t) && e->value == 0.5
+                       : e->header.type == CLAP_EVENT_PARAM_GESTURE_BEGIN && e->header.size == sizeof(clap_event_param_gesture_t));
+  }
+  CHECK(kinds, "each record became its own kind with its cookie (%u events)", k.st.n_events);
+  for (uint32_t i = 0; i < QCAP; i++) CHECK(omx_clap_param_push(&k.st, i, 0.25, NULL) == 0, "a plain write into a used slot");
+  omx_clap_drain(&k.st);
+  int values = k.st.n_events == QCAP;
+  for (uint32_t i = 0; values && i < QCAP; i++)
+    values = k.st.events[i].header.type == CLAP_EVENT_PARAM_VALUE && k.st.events[i].header.size == sizeof(clap_event_param_value_t)
+             && k.st.events[i].value == 0.25 && k.st.events[i].cookie == NULL;
+  CHECK(values, "and each plain write after them is a value, not the kind the slot held");
 }
 
 /* ---- 6. CONSTANT channel expanded before the clamp ---- */

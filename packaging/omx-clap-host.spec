@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 Name: omx-clap-host
-Version:        0.38.0
+Version:        0.38.1
 Release: 1%{?dist}
 License: GPL-3.0-or-later
 Summary: Use CLAP and LV2 plugins on a JACK or PipeWire rig, driven like mod-host
@@ -318,6 +318,10 @@ the English source sentence.
 # END langpacks
 
 %changelog
+* Wed Dec 02 2026 Pau Aliagas <linuxnow@gmail.com> - 0.38.1-1
+- ci: the field-dump checks read omx-contract at its v0.25.0 tag; the
+  pre-rename v3.20.0 tag is gone from omx-contract. No code change.
+
 * Tue Dec 01 2026 Pau Aliagas <linuxnow@gmail.com> - 0.38.0-1
 - An instance keeps its parameter contract at the symbols' own length
   (#285): 64 B of symbol per parameter becomes rows and packed symbols;

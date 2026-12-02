@@ -1,3 +1,11 @@
+omx-clap-host (0.38.1) unstable; urgency=medium
+
+  * ci: the field-dump checks read omx-contract at its v0.25.0 tag; the
+    pre-rename v3.20.0 tag they named is gone from omx-contract, so the
+    fetch failed and "build and test (fedora:45)" went red. No code change.
+
+ -- Pau Aliagas <linuxnow@gmail.com>  Wed, 02 Dec 2026 19:51:35 +0100
+
 omx-clap-host (0.38.0) unstable; urgency=medium
 
   * An instance keeps its parameter contract at the symbols' own length

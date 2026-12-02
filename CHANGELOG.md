@@ -4,6 +4,12 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- An LV2 instance's worker thread sleeps until a request is scheduled (plugin-hostd#377): it waited on its semaphore
+  with a 1 ms timeout (workerPollUs) and woke about a thousand times a second to find its ring empty, 2.5 times per
+  48 kHz / 128 block for each LV2 plugin with a worker (sfizz, Guitarix, NAM, AIDA-X). Every push posts the semaphore,
+  so it now waits on the post alone; an instance whose semaphore could not be made still polls. lv2/tests/lv2_run_test's
+  `worker sleeps` arm: 0 wake-ups in 200 ms idle (188 with the timed wait put back), and a request after the sleep is
+  worked at once.
 - A modulation or a gesture is a record of its own kind (#287): the CLAP event type rides in the record's padding (0 a
   plain value) and the stage's event sink builds that event with the plugin's cookie, where the instance kept 512 tags
   (8 KB) to rewrite a value event when the plugin read it. `omx_clap_param_push_kind` and `omx_hosted_queue_push_typed`

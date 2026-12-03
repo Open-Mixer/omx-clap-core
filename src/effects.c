@@ -112,6 +112,9 @@ _Static_assert(HOST_REMOTE_PAGE_SLOTS == CLAP_REMOTE_CONTROLS_COUNT, "a remote p
 // gives every chain a worker of its own, so a host runs one, and holds this many
 #define CHAINS_MAX              64
 
+// a chain line's refusal of one member, by name (member_fits), on stderr
+#define CHAIN_WHY_MAX           128
+
 // the output the gain adjustment of clap.gain-adjustment-metering answers to
 #define GAIN_ADJUSTMENT_SYMBOL  "gain_adjustment_metering"
 #define METER_CHANNELS_MAX      64
@@ -639,6 +642,11 @@ static void notes_out(effect_t *effect, jack_nframes_t nframes)
     }
 }
 
+/* the note input of the chain whose head's cycle this thread runs, the head's midi_in buffer for the cycle (NULL outside
+ * a chain's walk, or a head with no note input): every instrument of the chain after its head hears the notes the head
+ * hears, as Zynthian feeds a chain's MIDI to each of its synths. One JACK thread per head, the members on it */
+static __thread void *t_chain_notes;
+
 /* one cycle inside the gate, from `inputs` to `outputs` (the main ports' channels: the JACK buffers of its own client,
  * a chain's blocks for a member and for an instance a member follows): `open` zero when the control thread shut it, and
  * the instance is then not read at all */
@@ -658,9 +666,11 @@ static void process_gated(effect_t *effect, const float *const *inputs, float *c
             omx_msgring_pop(&effect->note_ring);
         }
     }
-    if (open && effect->midi_port)
+    // its own midi_in, or, an instrument a chain runs after its head (#300, a layer), the chain's: the head's midi_in,
+    // which the head's cycle names for the members it runs (t_chain_notes)
+    if (open && (effect->midi_port || (t_chain_notes && effect->in_ports == 0 && effect->clap->note_inputs)))
     {
-        void *midi = jack_port_get_buffer(effect->midi_port, nframes);
+        void *midi = effect->midi_port ? jack_port_get_buffer(effect->midi_port, nframes) : t_chain_notes;
         jack_nframes_t count = jack_midi_get_event_count(midi);
         jack_midi_event_t event;
         jack_nframes_t e;
@@ -757,8 +767,10 @@ static int process(jack_nframes_t nframes, void *arg)
 
         for (c = effect->out_ports; c < n_out; c++)
             outputs[c] = jack_port_get_buffer(effect->output_ports[c], nframes);
+        t_chain_notes = effect->midi_port ? jack_port_get_buffer(effect->midi_port, nframes) : NULL;
         omx_clap_chain_process_ports(chain->walk, inputs, effect->in_ports, outputs, n_out > effect->out_ports ? n_out : effect->out_ports,
                                      nframes);
+        t_chain_notes = NULL;
     }
     else
         chain_stage(effect, inputs, outputs, nframes);
@@ -2224,15 +2236,25 @@ static uint32_t walk_width(const effect_t *head)
     return width;
 }
 
-/* whether `effect` may run in a walk whose head is `head`: a main input and a main output of one channel or more, none
- * wider than the walk. Its widths need not be its neighbours': the library matches each width change as a host routes
+/* whether `effect` may run in a walk whose head is `head`: a main output of one channel or more, and its main ports no
+ * wider than the walk. A member of no main input is an instrument (#300): at the head the walk starts at its output,
+ * after it its output is summed with what reaches it (a layer, two synths in one chain), and it hears the chain's notes,
+ * the head's midi_in. Its widths need not be its neighbours': the library matches each width change as a host routes
  * one port to another, a mono output to both channels of a stereo input and a stereo output summed L+R into a mono
- * one (clap_chain.c, docs/chain.md). A change of width is never a refusal */
-static int member_fits(const effect_t *effect, const effect_t *head)
+ * one (clap_chain.c, docs/chain.md). A change of width is never a refusal.
+ * Pre: `effect` and `head` are instances this host holds. Post: nothing changed; nonzero when it fits, and when it does
+ * not, `why` (CHAIN_WHY_MAX) names the reason */
+static int member_fits(const effect_t *effect, const effect_t *head, char *why)
 {
     const uint32_t width = walk_width(head);
 
-    return effect->in_ports >= 1u && effect->in_ports <= width && effect->out_ports >= 1u && effect->out_ports <= width;
+    if (effect->out_ports == 0u)
+        snprintf(why, CHAIN_WHY_MAX, "has no main output");
+    else if (effect->in_ports > width || effect->out_ports > width)
+        snprintf(why, CHAIN_WHY_MAX, "is wider than effect_%d's walk (%u)", head->instance, width);
+    else
+        return 1;
+    return 0;
 }
 
 /* the main outputs of `head`'s client a chain's cycle writes made `n` (never fewer than its own): the ports past its own
@@ -3163,6 +3185,7 @@ int effects_add(const char *uri, int instance, const char *client_name)
 {
     char path[PATH_MAX];
     char why[OMX_CLAP_WHY_MAX];
+    char chain_why[CHAIN_WHY_MAX];
     char pin[PHD_SHA256_HEX_LEN + 1];
     const char *id, *lv2_uri;
     effect_t *effect;
@@ -3257,10 +3280,10 @@ int effects_add(const char *uri, int instance, const char *client_name)
     effect->in_ports = effect->clap->in_channels;
     effect->out_ports = effect->clap->channels;
     // the widths a chain's walk takes (member_fits): any change of width between members is matched, never refused
-    if (chain && !member_fits(effect, chain->head))
+    if (chain && !member_fits(effect, chain->head, chain_why))
     {
-        fprintf(stderr, "chain %d: effect_%d (%u in, %u out) has no channel on a side, or more than effect_%d's walk (%u)\n",
-                chain->id, instance, effect->in_ports, effect->out_ports, chain->head->instance, walk_width(chain->head));
+        fprintf(stderr, "chain %d: effect_%d (%u in, %u out) %s\n", chain->id, instance, effect->in_ports, effect->out_ports,
+                chain_why);
         error = ERR_INVALID_OPERATION;
         goto error;
     }
@@ -3474,6 +3497,7 @@ int effects_remove(int effect_id)
  * chain_rehead's: all of it or none. */
 int effects_chain(int id, const int *instances, int n)
 {
+    char why[CHAIN_WHY_MAX];
     chain_t *chain = NULL, *slot = NULL;
     struct omx_clap_chain *walk = NULL;
     effect_t *head;
@@ -3510,12 +3534,12 @@ int effects_chain(int id, const int *instances, int n)
             fprintf(stderr, "chain %d: effect_%d is in chain %d\n", id, instances[i], effect->chain->id);
             return ERR_INVALID_OPERATION;
         }
-        // every member's main input and output of one channel or more and no wider than the head's walk; a change of
-        // width between neighbours is matched by the walk, never refused (#232)
-        if (!member_fits(effect, head))
+        // every member's main output of one channel or more, its main ports no wider than the head's walk; a member of
+        // no main input is an instrument (#300); a change of width between neighbours is matched, never refused (#232)
+        if (!member_fits(effect, head, why))
         {
-            fprintf(stderr, "chain %d: effect_%d (%u in, %u out) has no channel on a side, or more than effect_%d's walk (%u)\n",
-                    id, instances[i], effect->in_ports, effect->out_ports, head->instance, walk_width(head));
+            fprintf(stderr, "chain %d: effect_%d (%u in, %u out) %s\n", id, instances[i], effect->in_ports, effect->out_ports,
+                    why);
             return ERR_INVALID_OPERATION;
         }
     }

@@ -159,6 +159,14 @@ stall_body() {
 run stall stall_body
 
 # 1. a member that joins closes its client, so the chain is one node: left open
+# an instrument heads a chain (#300): a member of no main input refused again, as it was
+arm instrument-head src/effects.c '/^static int member_fits/,/^}/s/^    else if (effect->in_ports > width/    else if (effect->in_ports == 0u)\n        snprintf(why, CHAIN_WHY_MAX, "has no main input");\n&/' \
+    'chain 7 10 11 -> resp -902' test-chain-instrument
+
+# an instrument after the head hears the chain's notes, the head's midi_in: never fed them
+arm instrument-notes src/effects.c 's/(effect->midi_port || (t_chain_notes \&\& effect->in_ports == 0 \&\& effect->clap->note_inputs))/(effect->midi_port)/' \
+    'the second synth alone .the head bypassed., fed the head.s notes: velocity 100' test-chain-instrument
+
 arm one-node src/effects.c '/^static int chain_join/,/^}/s/^        jack_client_close(effect->jack_client);$/        (void)0;/' \
     'chain 7 10 11 12: one node'
 

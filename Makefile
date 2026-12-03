@@ -1644,6 +1644,11 @@ test-chain-host: $(PROG) tests/jack_identity tests/jack_latency_probe tests/fake
     build/lv2/omx-host-fixture.lv2/omx-host-fixture.so
 	./tests/chain_host_e2e.sh
 
+# an instrument heads a chain (#300): a synth then a gain in one client, the note measured at the chain's outputs, and the
+# refusals of an instrument after the head by name
+test-chain-instrument: $(PROG) tests/fake_synth.clap tests/fault-14.clap tests/jack_synth_probe
+	./tests/chain_instrument_e2e.sh
+
 # the chain's members walked by JACK's buffer-size callback while the control thread joins, frees, adds and lets go
 # of members, the host and the core built under ThreadSanitizer: g_chain_members orders every walk against every change,
 # so it reports nothing (tests/chain_host_e2e.sh with CHAIN_HOST_STRESS rounds, the quantum changed all along)

@@ -52,8 +52,9 @@ So a bypass, a removal and an insertion never leave two neighbours that do not m
 cycle, with no allocation (the match block is allocated at create beside the two blocks between members).
 
 At most `OMX_CLAP_CHAIN_MEMBERS_MAX` (64) members, the prototype's `CHAIN_MAX`; one more is refused
-`OMX_CLAP_CHAIN_ERR_FULL`. A member is named by the id `omx_clap_chain_add` returns, a number never reused by that
-chain.
+`OMX_CLAP_CHAIN_ERR_FULL`. omx-clap-host says this number as `chain_members=64` in its `--capabilities`, so a planner
+(plugin-hostd) reads it from the host it runs and opens another chain where one is full, never a copy of it. A member
+is named by the id `omx_clap_chain_add` returns, a number never reused by that chain.
 
 ## Latency
 

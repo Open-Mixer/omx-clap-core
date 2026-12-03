@@ -10,6 +10,8 @@ Lines for the next release; the release moves them into debian/changelog and the
   so it now waits on the post alone; an instance whose semaphore could not be made still polls. lv2/tests/lv2_run_test's
   `worker sleeps` arm: 0 wake-ups in 200 ms idle (188 with the timed wait put back), and a request after the sleep is
   worked at once.
+- `omx-clap-host --capabilities` says how many members a chain holds, `chain_members=64` (OMX_CLAP_CHAIN_MEMBERS_MAX),
+  so plugin-hostd opens a next chain where one is full instead of having the 65th member refused (plugin-hostd#390).
 - A modulation or a gesture is a record of its own kind (#287): the CLAP event type rides in the record's padding (0 a
   plain value) and the stage's event sink builds that event with the plugin's cookie, where the instance kept 512 tags
   (8 KB) to rewrite a value event when the plugin read it. `omx_clap_param_push_kind` and `omx_hosted_queue_push_typed`

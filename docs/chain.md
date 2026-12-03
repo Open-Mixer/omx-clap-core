@@ -374,6 +374,11 @@ quarantined member that is not the head takes none of them, and the chain rejoin
   declares a main input and adds it to its output: layered after the synth 0.11133 (handed the walk it would read
   0.16700), at the head of the gain 0.05567. `make test-chain-host-sabotage` refuses an instrument again, keeps the
   head's notes from the members, and hands `synth-in` the walk, each red on its step.
+- `bench/chain-instruments-pi.sh`, on a Zynthian Pi 5 (aarch64, a private jackd, dummy, 48 kHz / 256): sfizz (the
+  Salamander grand) and Pianoteq 9's LV2 (which declares `audio_in_1`) in one chain, `chain 9 1 2`, one note at velocity
+  100 into sfizz's `midi_in`: sfizz alone -28.71 dBFS RMS in a client of its own and -28.71 in the chain (Pianoteq
+  bypassed); Pianoteq alone -27.49 and -27.50 (sfizz bypassed, fed sfizz's `midi_in`); both -24.30. Before Pianoteq
+  was a source by its class, the pair read -inf: it was fed neither notes nor silence.
 - `make test-chain-host-tsan` (`tests/chain_host_tsan.sh`): the host and the core under ThreadSanitizer, 40 rounds of
   joins, a move, a member freed and added again, another head and the first one back, while the quantum changes all
   along (each change the head's buffer-size callback walking the members, each new client's thread-init callback

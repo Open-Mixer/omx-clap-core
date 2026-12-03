@@ -16,9 +16,11 @@ jackd -n occ300 -d dummy -r 48000 -p 256 >$out/jackd.log 2>&1 & jpid=$!
 sleep 2
 ./omx-clap-host -n -p 5599 >$out/host.log 2>&1 & hpid=$!
 trap 'kill $hpid 2>/dev/null; sleep 1; kill $jpid 2>/dev/null' EXIT
-for _ in $(seq 60); do grep -q "ready" $out/host.log && break; sleep 0.5; done
+# the line protocol through its own client (python3-plugin-hostd-client), never a send of this script's own
+. tests/lib/protocol_client.sh
+protocol_wait_ready $out/host.log 300
 exec 3<>/dev/tcp/127.0.0.1/5599
-send() { printf '%s\0' "$1" >&3; local r; IFS= read -r -d '' -t 60 r <&3; echo "> $1 -> $r" | tee -a $out/verbs.log; }
+send() { local r; r=$(protocol_send 3 60 "$1"); echo "> $1 -> $r" | tee -a $out/verbs.log; }
 ports() { jack_lsp 2>/dev/null; }
 probe() { # label midi outs...
   local label=$1; shift

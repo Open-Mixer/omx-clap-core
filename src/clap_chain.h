@@ -126,8 +126,9 @@ struct omx_clap_chain_member
     struct omx_clap_instance *instance;  ///< an instance, opened, activated and published by the caller; NULL for a stage
     omx_clap_chain_process_fn process;   ///< a stage of the caller's own; NULL for an instance
     void *ctx;                  ///< handed to process
-    uint32_t in_channels;       ///< a stage's input width; an instance's is its main input's
-    uint32_t out_channels;      ///< a stage's output width; an instance's is its main output's
+    uint32_t in_channels;       ///< a stage's input width; an instance's is its main input's. 0: a source (an
+                                ///< instrument), handed no input; the walk starts again at its output
+    uint32_t out_channels;      ///< a stage's output width; an instance's is its main output's, 1 or more
     uint32_t latency;           ///< a stage's latency in frames; an instance's is omx_clap_host_latency's
     uint32_t bypass;            ///< nonzero: added bypassed
 };
@@ -219,11 +220,13 @@ OMX_CLAP_EXPORT int omx_clap_chain_member_info(struct omx_clap_chain *chain, uin
 OMX_CLAP_EXPORT int omx_clap_chain_process(struct omx_clap_chain *chain, const float *const *inputs, float *const *outputs,
                                            uint32_t frames);
 
-/** RT: omx_clap_chain_process with `n_in` input and `n_out` output channels, each 1 to the chain's width: the caller's
- * input is matched to the first member's input width and the last member's output to `n_out`, as every width change
- * between members is (a mono channel to every channel, channels summed L+R into a mono one). A caller whose ports are
- * the first member's input and the last member's output hands them as they are. OMX_CLAP_CHAIN_ERR_ARG for a width
- * of 0 or past the chain's. */
+/** RT: omx_clap_chain_process with `n_in` input and `n_out` output channels, `n_in` 0 to the chain's width and `n_out`
+ * 1 to it: the caller's input is matched to the first member's input width and the last member's output to `n_out`, as
+ * every width change between members is (a mono channel to every channel, channels summed L+R into a mono one). A
+ * caller whose ports are the first member's input and the last member's output hands them as they are. `n_in` 0 is a
+ * caller with no input port, a chain headed by a source: `inputs` may be NULL and is never read, and the first member
+ * is handed silence when it has an input. OMX_CLAP_CHAIN_ERR_ARG for an `n_out` of 0, a width past the chain's, or
+ * `inputs` NULL with `n_in` above 0. */
 OMX_CLAP_EXPORT int omx_clap_chain_process_ports(struct omx_clap_chain *chain, const float *const *inputs, uint32_t n_in,
                                                  float *const *outputs, uint32_t n_out, uint32_t frames);
 

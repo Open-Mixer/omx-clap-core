@@ -21,9 +21,9 @@ A member is one of two kinds, given in `struct omx_clap_chain_member`:
 
 Every member carries:
 
-- its channel layout: its main input and output widths, each from 1 to the chain's `channels`, fixed at create (a
-  width of 0 or past `channels` is refused `OMX_CLAP_CHAIN_ERR_WIDTH`). A member's widths need not be its
-  neighbours': see Widths below.
+- its channel layout: its main input width from 0 to the chain's `channels` and its output width from 1 to it, fixed at
+  create (an output of 0 or a width past `channels` is refused `OMX_CLAP_CHAIN_ERR_WIDTH`). A member of no input is a
+  source, an instrument (#300): see Sources below. A member's widths need not be its neighbours': see Widths below.
 - a bypass flag. A bypassed member is not in the cycle's walk at all: no call, no copy, and no latency. The member
   before it hands its output straight to the member after it. A bypassed member whose widths are not the walk's where
   it stands stays in the walk as its width change alone (Widths).
@@ -50,6 +50,18 @@ A bypassed member keeps its ports, as a bypassed plugin routed alone does: one o
 both channels, one of 2 in and 1 out sums them. A bypassed member as wide as the walk on both sides is no step at all.
 So a bypass, a removal and an insertion never leave two neighbours that do not meet: every pair is matched in the
 cycle, with no allocation (the match block is allocated at create beside the two blocks between members).
+
+### Sources
+
+A member of no main input is a source: an instrument, a synth followed by its effects being the most common Zynthian
+chain (#300; 16 of the 18 synths of zynthian.org/engines were refused before). It reads nothing, as a plugin with no
+input port is linked to nothing: the walk starts again at its output, and the members after it are matched to its
+width as every width change is. What reaches it (the chain's input, or a member before it) is dropped. Bypassed, it
+keeps its ports as a bypassed instrument routed alone does, no input and its outputs, so it gives silence, never the
+chain's input. The caller of a chain headed by a source has no input port:
+`omx_clap_chain_process_ports(chain, NULL, 0, outputs, n_out, frames)` runs it, and a chain whose first member has an
+input, called that way, hands that member silence. Where a source may stand is the caller's rule: omx-clap-host takes
+one as a chain's head only (What a line may name).
 
 At most `OMX_CLAP_CHAIN_MEMBERS_MAX` (64) members, the prototype's `CHAIN_MAX`; one more is refused
 `OMX_CLAP_CHAIN_ERR_FULL`. omx-clap-host says this number as `chain_members=64` in its `--capabilities`, so a planner
@@ -180,6 +192,12 @@ and freed by the library. The functions are in the version node `OMX_CLAP_CORE_0
   0.75; the fake stereo-mono plugin then the mono-stereo one gives +0.75 and -0.75; through
   `omx_clap_chain_process_ports`, one input to two outputs gives the tone at 1.0 on both, and two inputs to one output
   0.75; a bypassed 1 in 2 out gives its input to both, a bypassed 2 in 1 out the sum, neither running its gain;
+- a source heads a chain (`t_source_head`), on the same tone: a mono source at 0.5 then a stereo member (x 0.5) gives
+  0.25 on both outputs through `omx_clap_chain_process_ports(chain, NULL, 0, ...)`, and the same with a chain input of
+  0.125 handed anyway, which never reaches the output; bypassed, it gives silence and is not called; a stereo source at
+  0.25 into a mono member gives the sum, 0.5; the source alone gives its mono output on both; an empty chain of no
+  input gives silence. `make test-chain-sabotage` puts the refusal of a source back, the refusal of a cycle of no
+  input, and the chain's input in place of a source's silence, each red on its check;
 - every structure of the wrong `abi` or `size` is refused with `OMX_CLAP_CHAIN_ERR_ABI`, and nothing is written to it;
 - the cycles on a thread of their own while the control thread bypasses, adds and removes members hundreds of times:
   every block is one whole walk, never part of the old one and part of the new.

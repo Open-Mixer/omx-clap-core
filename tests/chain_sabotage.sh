@@ -108,6 +108,18 @@ arm mono-to-stereo '/^static void match_width/,/^}/s/^        for (c = 0; c < m;
 arm stereo-to-mono '/^static void match_width/,/^}/s/^        for (k = 1; k < n; k++)$/        for (k = 1; k < 1u; k++)/' \
     'stereo -> mono is the sum'
 
+# 15. a member of no channel in heads a chain (#300, an instrument): the old refusal of a source back
+arm source-head '/^int omx_clap_chain_add/,/^}/s/^    if (slot.in_channels > chain->channels/    if (slot.in_channels == 0 || slot.in_channels > chain->channels/' \
+    'a member of no channel in .an instrument. heads the chain'
+
+# 16. a cycle of no input port runs: the old refusal of n_in 0 back
+arm source-no-input '/^int omx_clap_chain_process_ports/,/^}/s/|| n_in > chain->channels/|| n_in == 0 || n_in > chain->channels/' \
+    'a cycle of no input port runs'
+
+# 17. what reaches a source is nothing: the chain's input matched channel by channel instead of silence
+arm source-silent '/^static void match_width/,/^}/s/^        if (c >= n)$/        if (c >= n \&\& n)/' \
+    'a bypassed source gives silence'
+
 if [ "$failures" -ne 0 ]; then
     echo "FAIL chain sabotage: $failures arm(s) did not hold"
     exit 1

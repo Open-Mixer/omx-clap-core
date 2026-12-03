@@ -208,7 +208,8 @@ static void unlock_and_tell(struct omx_clap_chain *chain, int tell, uint32_t fra
 /* RT: `from`, `n` channels, onto `to`, `m` channels, as a host routes one port to another of another width: the same
  * channel when the widths are equal (nothing copied onto itself), a mono channel to every output, every channel
  * summed into a mono one (L+R, as JACK sums two links into one port), and otherwise channel by channel, an output with
- * no input of its number silent. No allocation, no lock */
+ * no input of its number silent: `n` 0 (a source's input, which has no port) is silence on every output and `from` is
+ * not read, `m` 0 (onto a source) writes nothing. No allocation, no lock */
 static void match_width(const float *const *from, uint32_t n, float *const *to, uint32_t m, uint32_t frames)
 {
     const size_t bytes = (size_t)frames * sizeof(float);
@@ -326,10 +327,10 @@ int omx_clap_chain_add(struct omx_clap_chain *chain, const struct omx_clap_chain
     slot.latency = member->instance ? omx_clap_host_latency(member->instance) : member->latency;
     slot.bypass = member->bypass != 0;
     // any width from one channel to the chain's joins: a width change between neighbours is matched as a host routes
-    // one port to another (match_width), never refused. A member wider than the chain's blocks, or of no channel in or
-    // out, is refused
-    if (slot.in_channels == 0 || slot.in_channels > chain->channels || slot.out_channels == 0
-        || slot.out_channels > chain->channels)
+    // one port to another (match_width), never refused. A member of no channel in is a source (an instrument, #300):
+    // it reads nothing, so the walk starts again at its output. A member wider than the chain's blocks, or of no
+    // channel out, is refused
+    if (slot.in_channels > chain->channels || slot.out_channels == 0 || slot.out_channels > chain->channels)
         return OMX_CLAP_CHAIN_ERR_WIDTH;
 
     pthread_mutex_lock(&chain->lock);
@@ -579,8 +580,11 @@ int omx_clap_chain_process_ports(struct omx_clap_chain *chain, const float *cons
     struct omx_clap_instance *owed = NULL;
     uint32_t s, width;
 
-    if (!chain || !inputs || !outputs || n_in == 0 || n_in > chain->channels || n_out == 0 || n_out > chain->channels)
+    // n_in 0: a caller with no input port (a chain headed by an instrument), `inputs` then never read
+    if (!chain || (!inputs && n_in) || !outputs || n_in > chain->channels || n_out == 0 || n_out > chain->channels)
         return OMX_CLAP_CHAIN_ERR_ARG;
+    if (n_in == 0)
+        inputs = (const float *const *)chain->match;    // never read: a member of no input is handed a valid list
     // a cycle longer than the blocks: the chain's input to its output, no member run
     if (frames > OMX_CLAP_CHAIN_FRAMES_MAX)
     {

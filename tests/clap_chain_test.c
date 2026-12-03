@@ -782,17 +782,15 @@ static void t_refusals(void)
     d.instance = (struct omx_clap_instance *)&st;
     CHECK(omx_clap_chain_add(chain, &d, OMX_CLAP_CHAIN_END, NULL) == OMX_CLAP_CHAIN_ERR_ARG, "and one that is both");
     d.instance = NULL;
-    // a width wider than the chain's blocks is refused, and so are a member that reads nothing and one that writes
-    // nothing: a width change between neighbours never is (t_mixed_widths)
+    // a width wider than the chain's blocks is refused, and so is a member that writes nothing: a width change between
+    // neighbours never is (t_mixed_widths), nor a member that reads nothing (t_source_head)
     d.in_channels = CH + 1u;
     d.out_channels = CH;
     CHECK(omx_clap_chain_add(chain, &d, OMX_CLAP_CHAIN_END, NULL) == OMX_CLAP_CHAIN_ERR_WIDTH, "a stage of %u channels in, %u out is refused", CH + 1u, CH);
     d.in_channels = CH;
     d.out_channels = CH + 1u;
     CHECK(omx_clap_chain_add(chain, &d, OMX_CLAP_CHAIN_END, NULL) == OMX_CLAP_CHAIN_ERR_WIDTH, "and one of %u in, %u out", CH, CH + 1u);
-    d.in_channels = 0;
-    d.out_channels = CH;
-    CHECK(omx_clap_chain_add(chain, &d, OMX_CLAP_CHAIN_END, NULL) == OMX_CLAP_CHAIN_ERR_WIDTH, "and one of no channel in");
+    // a member of no channel in is a source, an instrument, and joins (t_source_head); one of no channel out is refused
     d.in_channels = CH;
     d.out_channels = 0;
     CHECK(omx_clap_chain_add(chain, &d, OMX_CLAP_CHAIN_END, NULL) == OMX_CLAP_CHAIN_ERR_WIDTH, "and one of no channel out");
@@ -1289,8 +1287,8 @@ static void t_mixed_widths(void)
     l = off_by(out[0], tone, 1.0f, n), r = off_by(out[1], tone, 1.0f, n);
     CHECK(l == 0.0f && r == 0.0f, "widths: mono in, stereo out: the tone at 1.0 on both outputs: off by %g left, %g right", l, r);
     CHECK(omx_clap_chain_process_ports(chain, (const float *const *)&tone, 1, out, CH + 1u, n) == OMX_CLAP_CHAIN_ERR_ARG
-              && omx_clap_chain_process_ports(chain, (const float *const *)&tone, 0, out, 2, n) == OMX_CLAP_CHAIN_ERR_ARG,
-          "widths: a cycle of no input channel, or more outputs than the chain's width, is refused");
+              && omx_clap_chain_process_ports(chain, (const float *const *)&tone, 1, out, 0, n) == OMX_CLAP_CHAIN_ERR_ARG,
+          "widths: a cycle of no output channel, or more outputs than the chain's width, is refused");
     omx_clap_chain_destroy(chain);
 
     // the reverse: two inputs into a stereo head, one output from the mono member at the end, L + R
@@ -1325,6 +1323,143 @@ static void t_mixed_widths(void)
         CHECK(l == 0.0f, "widths: the bypassed 2 -> 1 sums L + R, 0.75 of the tone, its gain not run: off by %g", l);
         omx_clap_chain_destroy(chain);
     }
+
+    for (c = 0; c < CH; c++)
+    {
+        free(in[c]);
+        free(out[c]);
+    }
+    free(tone);
+}
+
+/* a source of the test's own: no input, `out` channels, each `gain` x the tone; what it was handed as input recorded */
+struct source
+{
+    uint32_t out;
+    float gain;
+    const float *tone;
+    uint32_t calls;
+};
+
+static void source_process(void *ctx, const float *const *in, float *const *out, uint32_t n)
+{
+    struct source *s = ctx;
+    uint32_t c, i;
+
+    (void)in;
+    s->calls++;
+    for (c = 0; c < s->out; c++)
+        for (i = 0; i < n; i++)
+            out[c][i] = s->gain * s->tone[i];
+}
+
+static int source_add(struct omx_clap_chain *chain, struct source *s, uint32_t bypass, uint32_t position)
+{
+    struct omx_clap_chain_member d;
+
+    omx_clap_chain_member_init(&d);
+    d.process = source_process, d.ctx = s, d.in_channels = 0, d.out_channels = s->out, d.bypass = bypass;
+    return omx_clap_chain_add(chain, &d, position, NULL);
+}
+
+/* the largest |x| over n frames */
+static float peak_of(const float *x, uint32_t n)
+{
+    float worst = 0.0f;
+    uint32_t i;
+
+    for (i = 0; i < n; i++)
+        if (fabsf(x[i]) > worst)
+            worst = fabsf(x[i]);
+    return worst;
+}
+
+/* an instrument heads a chain (#300, the Zynthian chain: a synth, then its effects): a member of no main input is a
+ * source, the walk starts at its output, and the members after it are matched to its width as every width change is.
+ * The head's client has no input port, so the cycle is handed none (n_in 0, no buffers); a chain input the caller does
+ * hand reaches nothing, as a plugin with no input port is linked to nothing. Bypassed, the source keeps its ports, 0 in
+ * and its outputs: silence, as a bypassed instrument alone. Each level is asserted on a steady block of a 1 kHz tone */
+static void t_source_head(void)
+{
+    struct omx_clap_chain_config config;
+    struct omx_clap_chain *chain = NULL;
+    struct wstage stereo = { 2, 2, 0.5f }, unity = { 1, 1, 1.0f };
+    struct source mono_src = { 1, 0.5f, NULL, 0 }, stereo_src = { 2, 0.25f, NULL, 0 };
+    struct omx_clap_chain_member_info info;
+    float *tone, *in[CH], *out[CH];
+    const uint32_t n = 256;
+    uint32_t c, b;
+    float l, r;
+
+    tone = block_new();
+    fill_tone(tone, n, 0, 1.0f);
+    mono_src.tone = stereo_src.tone = tone;
+    for (c = 0; c < CH; c++)
+    {
+        in[c] = block_new();
+        out[c] = block_new();
+        for (b = 0; b < n; b++)
+            in[c][b] = 0.125f;      // a chain input a source must never hear
+    }
+    omx_clap_chain_config_init(&config);
+    config.channels = CH;
+
+    // a mono source (0 in, 1 out, 0.5 of the tone) heads, a stereo member (x 0.5) follows: 0.25 on both outputs
+    CHECK(omx_clap_chain_create(&config, &chain) == OMX_CLAP_CHAIN_OK, "source: a chain is created");
+    CHECK(source_add(chain, &mono_src, 0, OMX_CLAP_CHAIN_END) == OMX_CLAP_CHAIN_OK,
+          "source: a member of no channel in (an instrument) heads the chain");
+    omx_clap_chain_member_info_init(&info);
+    CHECK(omx_clap_chain_member_info(chain, 0, &info) == OMX_CLAP_CHAIN_OK && info.in_channels == 0 && info.out_channels == 1,
+          "source: the head reads back 0 in, 1 out (%u, %u)", info.in_channels, info.out_channels);
+    CHECK(wstage_add(chain, &stereo, 0) == OMX_CLAP_CHAIN_OK, "source: a stereo member follows the source");
+    CHECK(omx_clap_chain_process_ports(chain, NULL, 0, out, 2, n) == OMX_CLAP_CHAIN_OK,
+          "source: a cycle of no input port runs (the head's client registers none)");
+    l = off_by(out[0], tone, 0.25f, n), r = off_by(out[1], tone, 0.25f, n);
+    CHECK(l == 0.0f && r == 0.0f && mono_src.calls == 1,
+          "source: the source's output feeds the stereo member, 0.5 x 0.5 = 0.25 of the tone on both: off by %g left, %g right",
+          l, r);
+    // a caller that hands an input anyway: the source never hears it, the output is the source's alone
+    CHECK(omx_clap_chain_process(chain, (const float *const *)in, out, n) == OMX_CLAP_CHAIN_OK, "source: a cycle with an input runs");
+    l = off_by(out[0], tone, 0.25f, n), r = off_by(out[1], tone, 0.25f, n);
+    CHECK(l == 0.0f && r == 0.0f, "source: the chain's input reaches nothing ahead of a source: off by %g left, %g right", l, r);
+
+    // bypassed, the source keeps its ports: no input, so silence reaches the member after it, never the chain's input
+    CHECK(omx_clap_chain_bypass(chain, 1, 1) == OMX_CLAP_CHAIN_OK, "source: the source is bypassed");
+    for (c = 0; c < CH; c++)
+        for (b = 0; b < n; b++)
+            out[c][b] = 1.0f;
+    omx_clap_chain_process(chain, (const float *const *)in, out, n);
+    l = peak_of(out[0], n), r = peak_of(out[1], n);
+    CHECK(l == 0.0f && r == 0.0f && mono_src.calls == 2,
+          "source: a bypassed source gives silence, not the chain's input, and is not called: peak %g left, %g right", l, r);
+    omx_clap_chain_destroy(chain);
+
+    // a stereo source (0.25 of the tone) into a mono member (x 1): L + R, 0.5, on the one output
+    CHECK(omx_clap_chain_create(&config, &chain) == OMX_CLAP_CHAIN_OK, "source: a chain is created");
+    CHECK(source_add(chain, &stereo_src, 0, OMX_CLAP_CHAIN_END) == OMX_CLAP_CHAIN_OK && wstage_add(chain, &unity, 0) == OMX_CLAP_CHAIN_OK,
+          "source: a stereo source, a mono member after it");
+    CHECK(omx_clap_chain_process_ports(chain, NULL, 0, out, 1, n) == OMX_CLAP_CHAIN_OK, "source: no input, one output");
+    l = off_by(out[0], tone, 0.5f, n);
+    CHECK(l == 0.0f, "source: a stereo source into a mono member is L + R, 0.5 of the tone: off by %g", l);
+
+    // a chain of the source alone, between no input and two outputs: the mono output on both
+    CHECK(omx_clap_chain_remove(chain, 2) == OMX_CLAP_CHAIN_OK, "source: the member after the source is removed");
+    omx_clap_chain_process_ports(chain, NULL, 0, out, 2, n);
+    l = off_by(out[0], tone, 0.25f, n), r = off_by(out[1], tone, 0.25f, n);
+    CHECK(l == 0.0f && r == 0.0f, "source: the source alone writes both outputs, 0.25 of the tone: off by %g, %g", l, r);
+    omx_clap_chain_destroy(chain);
+
+    // an empty chain of no input port gives silence
+    CHECK(omx_clap_chain_create(&config, &chain) == OMX_CLAP_CHAIN_OK, "source: a chain is created");
+    for (c = 0; c < CH; c++)
+        for (b = 0; b < n; b++)
+            out[c][b] = 1.0f;
+    CHECK(omx_clap_chain_process_ports(chain, NULL, 0, out, 2, n) == OMX_CLAP_CHAIN_OK
+              && peak_of(out[0], n) == 0.0f && peak_of(out[1], n) == 0.0f,
+          "source: an empty chain of no input port writes silence");
+    CHECK(omx_clap_chain_process_ports(chain, NULL, 1, out, 2, n) == OMX_CLAP_CHAIN_ERR_ARG,
+          "source: an input channel with no buffers is refused");
+    omx_clap_chain_destroy(chain);
 
     for (c = 0; c < CH; c++)
     {
@@ -1573,6 +1708,7 @@ int main(int argc, char **argv)
     t_move_gap();
     t_mono_member();
     t_mixed_widths();
+    t_source_head();
     t_no_copy();
     t_held_fades();
     t_input_written();

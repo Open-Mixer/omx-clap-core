@@ -1,8 +1,8 @@
 The control thread: woken by work, never by a clock
 ===================================================
 
-Status: PROPOSED 2026-12-03 for plugin-hostd#377 item 4. The owner's rule is settled: nothing polls (real-time,
-tokenless supervision, 2026-12-02). What this page proposes is how omx-clap-host meets that rule.
+Status: RULED (owner 2026-12-03, accepted as written), for plugin-hostd#377 item 4. The owner's rule is settled:
+nothing polls (real-time, tokenless supervision, 2026-12-02). This page is how omx-clap-host meets that rule.
 
 What runs today
 ---------------
@@ -37,7 +37,7 @@ instances the worker walks.
 What the tick serves
 --------------------
 
-Every item below is now found by looking. Under this proposal each becomes an event, or a deadline that exists only
+Every item below is now found by looking. Under this ruling each becomes an event, or a deadline that exists only
 while its work does.
 
 | what | set by | becomes |

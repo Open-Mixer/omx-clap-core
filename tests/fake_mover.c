@@ -35,6 +35,9 @@
  * no unit, linear): with "keep" the rename of "info" changes only level's name, display text, and the contract stays
  * the same; with "follow" level's symbol follows it to "gain", with the fingerprint of the new lines, so the contract
  * the rescan finds is another one (R3).
+ * The move's CLOCK_MONOTONIC time is logged as `moved_at <ns>` (FAKE_LOG) at the callback, or at destroy with
+ * FAKE_MOVER_QUIET=1, which asks for no callback: the parameter events alone then wake the host's control thread
+ * (tests/control_wake_e2e.sh, docs/control-loop.md).
  * FAKE_MOVER_PRESET=1 offers clap.preset-load as a plugin whose preset lands on the audio thread, as Surge XT's does: a
  * PLUGIN location's key that reads as a number 0..1 is answered true with the host's loaded() at once, and trim takes
  * that value only in the next process(); any other key is refused.
@@ -46,6 +49,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <clap/clap.h>
 
 #include "omx_clap_ext.h"
@@ -73,7 +77,9 @@ typedef struct MOVER_T {
     char lines[LOG_LINES][64];
     uint32_t n_lines;
     int preset;                     // FAKE_MOVER_PRESET: clap.preset-load offered
+    int quiet;                      // FAKE_MOVER_QUIET: no main-thread callback asked after the move
     _Atomic int preset_pending;     // a loaded preset's trim the next process() takes
+    uint64_t moved_ns;              // CLOCK_MONOTONIC when process() pushed the move: logged as `moved_at <ns>`
     double preset_trim;
 } mover_t;
 
@@ -87,6 +93,18 @@ static void note(mover_t *m, const char *line)
 {
     if (m->n_lines < LOG_LINES)
         snprintf(m->lines[m->n_lines++], sizeof(m->lines[0]), "%s", line);
+}
+
+/* the move's time, once, for the log */
+static void moved_note(mover_t *m)
+{
+    char line[48];
+
+    if (!m->moved_ns)
+        return;
+    snprintf(line, sizeof(line), "moved_at %llu", (unsigned long long)m->moved_ns);
+    note(m, line);
+    m->moved_ns = 0;
 }
 
 static void log_flush(mover_t *m)
@@ -317,6 +335,7 @@ static bool plugin_init(const clap_plugin_t *plugin)
 
 static void plugin_destroy(const clap_plugin_t *plugin)
 {
+    moved_note(plugin->plugin_data);
     log_flush(plugin->plugin_data);
     free(plugin->plugin_data);
 }
@@ -351,6 +370,16 @@ static void plugin_reset(const clap_plugin_t *plugin)
     (void)plugin;
 }
 
+/* CLOCK_MONOTONIC in nanoseconds: the move's time, which a controller in the same clock compares its line's arrival to
+ * (tests/control_wake_e2e.sh). vDSO, no call into the kernel on the audio thread */
+static uint64_t now_ns(void)
+{
+    struct timespec t;
+
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+}
+
 static clap_process_status plugin_process(const clap_plugin_t *plugin, const clap_process_t *process)
 {
     mover_t *m = plugin->plugin_data;
@@ -364,6 +393,7 @@ static clap_process_status plugin_process(const clap_plugin_t *plugin, const cla
         push_gesture(process->out_events, CLAP_EVENT_PARAM_GESTURE_BEGIN, 0);
         push_value(process->out_events, 0, MOVED_VALUE);
         m->level = MOVED_VALUE;
+        m->moved_ns = now_ns();
         if (!m->held)
             push_gesture(process->out_events, CLAP_EVENT_PARAM_GESTURE_END, 0);
         for (i = 1; i <= m->flood; i++)
@@ -372,7 +402,8 @@ static clap_process_status plugin_process(const clap_plugin_t *plugin, const cla
             push_gesture(process->out_events, CLAP_EVENT_PARAM_GESTURE_END, 0);
         if (m->flood)
             m->trim = (double)m->flood / 1000.0;
-        m->host->request_callback(m->host);
+        if (!m->quiet)
+            m->host->request_callback(m->host);
     }
     for (c = 0; c < 2; c++)
         memcpy(process->audio_outputs[0].data32[c], process->audio_inputs[0].data32[c], sizeof(float) * process->frames_count);
@@ -427,6 +458,7 @@ static void plugin_on_main_thread(const clap_plugin_t *plugin)
         m->host_params->rescan(m->host, CLAP_PARAM_RESCAN_ALL);
     else if (m->host_params && !strcmp(m->action, "clear"))
         m->host_params->clear(m->host, 0, CLAP_PARAM_CLEAR_ALL);
+    moved_note(m);
     log_flush(m);
 }
 
@@ -446,7 +478,7 @@ static const clap_plugin_t *factory_create_plugin(const clap_plugin_factory_t *f
 {
     const char *at = getenv("FAKE_MOVER_AT"), *action = getenv("FAKE_MOVER"), *flood = getenv("FAKE_MOVER_FLOOD");
     const char *held = getenv("FAKE_MOVER_HELD"), *contract = getenv("FAKE_MOVER_CONTRACT");
-    const char *log = getenv("FAKE_LOG"), *preset = getenv("FAKE_MOVER_PRESET");
+    const char *log = getenv("FAKE_LOG"), *preset = getenv("FAKE_MOVER_PRESET"), *quiet = getenv("FAKE_MOVER_QUIET");
     mover_t *m;
 
     (void)factory;
@@ -458,6 +490,7 @@ static const clap_plugin_t *factory_create_plugin(const clap_plugin_factory_t *f
     m->flood = flood && *flood ? (uint32_t)atoi(flood) : 0;
     m->held = held && !strcmp(held, "1");
     m->preset = preset && !strcmp(preset, "1");
+    m->quiet = quiet && !strcmp(quiet, "1");
     snprintf(m->contract, sizeof(m->contract), "%s", contract ? contract : "");
     snprintf(m->action, sizeof(m->action), "%s", action ? action : "");
     snprintf(m->log_path, sizeof(m->log_path), "%s", log ? log : "");

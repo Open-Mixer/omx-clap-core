@@ -164,8 +164,12 @@ arm instrument-head src/effects.c '/^static int member_fits/,/^}/s/^    else if 
     'chain 7 10 11 -> resp -902' test-chain-instrument
 
 # an instrument after the head hears the chain's notes, the head's midi_in: never fed them
-arm instrument-notes src/effects.c 's/(effect->midi_port || (t_chain_notes \&\& effect->in_ports == 0 \&\& effect->clap->note_inputs))/(effect->midi_port)/' \
+arm instrument-notes src/effects.c 's/(effect->midi_port || (t_chain_notes \&\& effect->clap->note_inputs \&\& chain_source(effect)))/(effect->midi_port)/' \
     'the second synth alone .the head bypassed., fed the head.s notes: velocity 100' test-chain-instrument
+
+# an instrument that declares an audio input is handed silence there: handed the walk instead
+arm instrument-silence src/effects.c '/^static void chain_stage_source/,/^}/s/chain_stage(ctx, g_silence_ports, outputs, frames);/chain_stage(ctx, inputs, outputs, frames);/' \
+    'synth . synth-in .an instrument with an input. -> gain x 0.1: velocity 100' test-chain-instrument
 
 arm one-node src/effects.c '/^static int chain_join/,/^}/s/^        jack_client_close(effect->jack_client);$/        (void)0;/' \
     'chain 7 10 11 12: one node'

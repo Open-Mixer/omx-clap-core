@@ -262,8 +262,12 @@ Every member is an instance this host holds, named once and in no other chain of
 channel or more and, unless it is the head, a main input of one channel or more, none wider than the head's walk: the
 library's chain at least stereo and as wide as the head's main ports. The members' widths need not meet: a mono head
 takes stereo members, a stereo head a mono one, and every width change between them is matched (Widths). A member of
-no main input is an instrument (#300, Sources): at the head the chain's node is its client, with its note input, its
-outputs and no audio input; after the head it is a layer, its output summed with what reaches it. Every instrument of
+no main input is an instrument (#300, Sources), and so is a plugin that declares the CLAP feature `instrument` and has a
+note input, whatever audio input it also declares: Pianoteq's LV2 has one and plays nothing from it, and an LV2 plugin's
+`lv2:InstrumentPlugin` class is that feature. The library is handed such a member as a source (no input), and the
+host hands its declared input silence, as Zynthian links no audio into a synth. At the head the chain's node is its
+client, with its note input and its outputs (and an input port that is not heard); after the head it is a layer, its
+output summed with what reaches it. Every instrument of
 the chain hears the chain's notes, its head's `midi_in`, as Zynthian feeds a chain's MIDI to each of its synths; an
 instrument also hears its own note verbs. A refusal names its reason on stderr: `chain <n>: effect_<m> (<i> in, <o>
 out) has no main output`, or `is wider than effect_<h>'s walk (<w>)`, the same for an add `chain_expect` names.
@@ -366,8 +370,10 @@ quarantined member that is not the head takes none of them, and the chain rejoin
   after; the mono synth heading the stereo gain registers `out_2` and reads 0.05567 on both; the stereo synth, the mono
   synth and the gain in one chain (a layer) read 0.11133 (-19.07 dBFS), each synth alone, the other bypassed, 0.05567,
   the second fed only by the head's `midi_in`; an instrument `chain_expect` adds after the gain reads 0.61237. Before
-  #300 the line answered `resp -902` and the note read 0.5567, the gain never run. `make test-chain-host-sabotage`
-  refuses an instrument again and keeps the head's notes from the members, each red on its step.
+  #300 the line answered `resp -902` and the note read 0.5567, the gain never run. `synth-in`, an instrument that
+  declares a main input and adds it to its output: layered after the synth 0.11133 (handed the walk it would read
+  0.16700), at the head of the gain 0.05567. `make test-chain-host-sabotage` refuses an instrument again, keeps the
+  head's notes from the members, and hands `synth-in` the walk, each red on its step.
 - `make test-chain-host-tsan` (`tests/chain_host_tsan.sh`): the host and the core under ThreadSanitizer, 40 rounds of
   joins, a move, a member freed and added again, another head and the first one back, while the quantum changes all
   along (each change the head's buffer-size callback walking the members, each new client's thread-init callback

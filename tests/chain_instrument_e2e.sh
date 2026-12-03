@@ -16,6 +16,8 @@
 #   4 two instruments in one chain, a layer (Sfizz and Pianoteq): the stereo synth, the mono synth (fed the head's
 #     midi_in), the gain: one node, the note at twice the level, 0.11133; each synth alone (the other bypassed) 0.05567
 #   5 an instrument chain_expect adds at a chain's end joins after the gain, summed: 0.05567 + 0.5567 = 0.61237
+#   6 an instrument that declares an audio input (synth-in, as Pianoteq's LV2): a source by its "instrument" feature,
+#     handed silence: layered after the synth 0.11133, at the head of the gain 0.05567
 #
 # OMX_CLAP_HOST: the binary (default ./omx-clap-host); CHAIN_INSTRUMENT_PORT: the socket port (default 5571)
 
@@ -156,6 +158,23 @@ expect "chain_expect 17 7" "resp 0"
 expect "add clap:$synth#org.omx-clap-host.test.synth-midi 17" "resp 17"
 grep -q -E "^chain 7: effect_10 effect_11 effect_17 in effect_10's client" "$runtime/host.log"; step $? "the read-back names it after the gain"
 play "synth -> gain x 0.1, + synth-midi after it" "effect_10:midi_in" 0.61237 "effect_10:out_1" "effect_10:out_2"
+
+# 6. an instrument that declares an audio input (synth-in, as Pianoteq's LV2 does; it adds that input to its output):
+# a chain takes it as a source by its "instrument" feature, hands it silence, feeds it the head's notes and sums it. As
+# a layer after the synth: 2 x 0.05567 = 0.11133 (the walk handed to its input would read 0.16700); at the head of the
+# gain: 0.05567, its input port kept on the head's client and not heard
+expect "add clap:$synth#org.omx-clap-host.test.synth 20" "resp 20"
+expect "add clap:$synth#org.omx-clap-host.test.synth-in 21" "resp 21"
+expect "add clap:$gain_clap#org.openmixer.fault.14 22" "resp 22"
+wait_has "effect_21:in_1"; step $? "synth-in has an audio input in a client of its own"
+expect "chain 10 20 21 22" "resp 0"
+wait_gone "effect_21:in_1"; step $? "synth-in runs in the synth's client"
+play "synth + synth-in (an instrument with an input) -> gain x 0.1" "effect_20:midi_in" 0.11133 "effect_20:out_1" "effect_20:out_2"
+expect "add clap:$synth#org.omx-clap-host.test.synth-in 23" "resp 23"
+expect "add clap:$gain_clap#org.openmixer.fault.14 24" "resp 24"
+expect "chain 11 23 24" "resp 0"
+graph_has "effect_23:in_1" && graph_has "effect_23:midi_in"; step $? "synth-in heads the chain: its input port and midi_in on the node"
+play "synth-in heading the gain" "effect_23:midi_in" 0.05567 "effect_23:out_1" "effect_23:out_2"
 
 if [ "$failures" -ne 0 ]; then
     echo "FAIL chain instrument: $failures step(s)"

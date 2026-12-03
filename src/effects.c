@@ -178,6 +178,7 @@ typedef struct EFFECT_T {
     jack_port_t *input_ports[OMX_HOSTED_STAGE_PORT_CHANNELS];
     jack_port_t *output_ports[OMX_HOSTED_STAGE_PORT_CHANNELS];
     uint32_t in_ports, out_ports;           // the main ports registered at add: what each cycle reads and writes
+    int instrument;                         // its descriptor's "instrument" feature, read at add (chain_source)
     /* a JACK port per auxiliary channel, registered at add in the description's order (port by port, channel by
      * channel), and the block each is bound to: one aux_frames long per channel, the JACK buffer size, made again when
      * that changes. Each cycle copies an input's JACK buffer into its block and a block onto an output's JACK buffer:
@@ -642,6 +643,31 @@ static void notes_out(effect_t *effect, jack_nframes_t nframes)
     }
 }
 
+/* what an instrument of a chain is handed as its main input (#300): silence, never the walk, as Zynthian links no audio
+ * into a synth. A walk runs at most OMX_CLAP_CHAIN_FRAMES_MAX frames a cycle (a longer one passes dry, no member run) */
+static const float g_silence[OMX_CLAP_CHAIN_FRAMES_MAX];
+static const float *const g_silence_ports[OMX_HOSTED_STAGE_PORT_CHANNELS] = {
+    [0 ... OMX_HOSTED_STAGE_PORT_CHANNELS - 1] = g_silence,
+};
+
+/* whether a CLAP feature list (NULL-terminated) holds `feature` */
+static int clap_plugin_features_has(const char *const *features, const char *feature)
+{
+    for (; *features; features++)
+        if (strcmp(*features, feature) == 0)
+            return 1;
+    return 0;
+}
+
+/* whether a chain takes `effect` as a source (#300, docs/chain.md Sources): a plugin of no main input, or one that
+ * declares itself an instrument and has a note input, whatever audio input it also declares (Pianoteq's LV2 has one and
+ * plays nothing from it). A source's output is summed with what reaches it, it is handed silence as its input, and it
+ * hears the chain's notes. Pre: `effect` holds an instance. No allocation, no lock: the audio thread asks it too */
+static int chain_source(const effect_t *effect)
+{
+    return effect->in_ports == 0u || (effect->instrument && effect->clap->note_inputs);
+}
+
 /* the note input of the chain whose head's cycle this thread runs, the head's midi_in buffer for the cycle (NULL outside
  * a chain's walk, or a head with no note input): every instrument of the chain after its head hears the notes the head
  * hears, as Zynthian feeds a chain's MIDI to each of its synths. One JACK thread per head, the members on it */
@@ -668,7 +694,7 @@ static void process_gated(effect_t *effect, const float *const *inputs, float *c
     }
     // its own midi_in, or, an instrument a chain runs after its head (#300, a layer), the chain's: the head's midi_in,
     // which the head's cycle names for the members it runs (t_chain_notes)
-    if (open && (effect->midi_port || (t_chain_notes && effect->in_ports == 0 && effect->clap->note_inputs)))
+    if (open && (effect->midi_port || (t_chain_notes && effect->clap->note_inputs && chain_source(effect))))
     {
         void *midi = effect->midi_port ? jack_port_get_buffer(effect->midi_port, nframes) : t_chain_notes;
         jack_nframes_t count = jack_midi_get_event_count(midi);
@@ -738,6 +764,14 @@ static void chain_stage(void *ctx, const float *const *inputs, float *const *out
 
     process_gated(effect, inputs, outputs, frames, omx_cycle_gate_enter(&effect->gate));
     omx_cycle_gate_leave(&effect->gate);
+}
+
+/* an instrument of a chain that declares an audio input (chain_source), in the head's cycle: the library hands a source
+ * no input, so its own input reads silence, as it does in a client of its own with nothing linked to it */
+static void chain_stage_source(void *ctx, const float *const *inputs, float *const *outputs, uint32_t frames)
+{
+    (void)inputs;
+    chain_stage(ctx, g_silence_ports, outputs, frames);
 }
 
 /* the client's cycle: the instance from its JACK input ports to its output ports, or, when it heads a chain, the
@@ -2237,7 +2271,8 @@ static uint32_t walk_width(const effect_t *head)
 }
 
 /* whether `effect` may run in a walk whose head is `head`: a main output of one channel or more, and its main ports no
- * wider than the walk. A member of no main input is an instrument (#300): at the head the walk starts at its output,
+ * wider than the walk. A source (chain_source: no main input, or an instrument with a note input) (#300): at the head
+ * the walk starts at its output,
  * after it its output is summed with what reaches it (a layer, two synths in one chain), and it hears the chain's notes,
  * the head's midi_in. Its widths need not be its neighbours': the library matches each width change as a host routes
  * one port to another, a mono output to both channels of a stereo input and a stereo output summed L+R into a mono
@@ -2347,9 +2382,9 @@ static int chain_insert(chain_t *chain, effect_t *effect, uint32_t position)
     int ret;
 
     omx_clap_chain_member_init(&member);
-    member.process = chain_stage;
+    member.process = chain_source(effect) && effect->in_ports ? chain_stage_source : chain_stage;
     member.ctx = effect;
-    member.in_channels = effect->in_ports;
+    member.in_channels = chain_source(effect) ? 0u : effect->in_ports;
     member.out_channels = effect->out_ports;
     member.latency = effect->latency_published;
     if (position > count)
@@ -3279,6 +3314,8 @@ int effects_add(const char *uri, int instance, const char *client_name)
 
     effect->in_ports = effect->clap->in_channels;
     effect->out_ports = effect->clap->channels;
+    effect->instrument = effect->clap->desc && effect->clap->desc->features
+                         && clap_plugin_features_has(effect->clap->desc->features, CLAP_PLUGIN_FEATURE_INSTRUMENT);
     // the widths a chain's walk takes (member_fits): any change of width between members is matched, never refused
     if (chain && !member_fits(effect, chain->head, chain_why))
     {

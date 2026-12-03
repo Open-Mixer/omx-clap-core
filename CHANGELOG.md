@@ -14,7 +14,9 @@ Lines for the next release; the release moves them into debian/changelog and the
   so plugin-hostd opens a next chain where one is full instead of having the 65th member refused (plugin-hostd#390).
 - An instrument may head a chain (#300), and two may share one (a layer): a synth followed by its effects runs in one
   client. The library takes a member of no main input, its output summed with what reaches it at the wider width, and a
-  cycle of no input port; omx-clap-host feeds the head's midi_in to every instrument of the chain.
+  cycle of no input port; omx-clap-host feeds the head's midi_in to every instrument of the chain and hands an
+  instrument's declared audio input silence. An LV2 plugin of class lv2:InstrumentPlugin now has the CLAP feature
+  instrument (it had audio-effect), as the scan reports it.
   `make test-chain-instrument`: synth -> x 0.1 reads 0.05567 RMS (-25.09 dBFS), two synths layered 0.11133; the line
   answered -902 before.
 - A modulation or a gesture is a record of its own kind (#287): the CLAP event type rides in the record's padding (0 a

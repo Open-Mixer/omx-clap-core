@@ -595,6 +595,7 @@ TEST_PLAIN = test-ci-runs-test-list \
     test-bench-jalv-cwd
 # the sabotage arms that rebuild copies of the sources: CI runs them on a push to main and a tag, not on a pull request
 TEST_MAIN_ONLY = test-layouts-sabotage \
+    test-rt-gate-wake-sabotage \
     test-cycle-gate-sabotage \
     test-effects-meter-sabotage \
     test-window-sabotage \
@@ -1272,6 +1273,11 @@ test-rt-gate-control:
 
 test-rt-gate-sabotage:
 	./tests/rt_gate/sabotage.sh $(OMX_RT_GATE) $(CC)
+
+# the control loop's wake judged as what it is: its sem_post made an eventfd write in a copy, which the gate reads red
+.PHONY: test-rt-gate-wake-sabotage
+test-rt-gate-wake-sabotage:
+	./tests/rt_gate/wake_sabotage.sh
 
 test-rt-gate: test-rt-gate-control
 	rm -rf build/rt-gate/join && mkdir -p build/rt-gate

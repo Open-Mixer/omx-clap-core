@@ -78,7 +78,8 @@
 #error "build with make: the version is passed in OMX_CLAP_VERSION from the file VERSION"
 #endif
 #define VERSION         OMX_CLAP_VERSION
-/* the idle tick is the rate a host reads a plugin's held meter at: omx-dsp's declared hostReadHz, not a number of ours */
+/* the interval the control loop ticks at only when its wake cannot be made: the rate a host reads a plugin's held meter
+ * at, omx-dsp's declared hostReadHz, not a number of ours (docs/control-loop.md) */
 #define IDLE_INTERVAL_MS METER_READ_INTERVAL_MS
 
 
@@ -688,6 +689,8 @@ static void receive_cb(msg_t *msg)
 
 static int host_init(int socket_port, int feedback_port)
 {
+    int wake;
+
     // hello: a client names its protocol version and the extensions it asks for; one that never sends it is answered as before
     protocol_add_hello();
     // the first command registered under a verb is the one that answers it: this add, not the dispatch's
@@ -750,7 +753,16 @@ static int host_init(int socket_port, int feedback_port)
 
     socket_set_receive_cb(receive_cb);
     socket_set_idle_cb(idle_cb);
-    socket_set_idle_interval(IDLE_INTERVAL_MS);
+    // woken by work, never by a clock (docs/control-loop.md): the library's wake, made before the first instance so every
+    // descriptor a plugin registers joins it, and the host's deadlines. Without it, the interval of old
+    wake = omx_clap_host_wake_fd();
+    if (wake >= 0)
+        socket_set_wake(wake, effects_next_due_ms);
+    else
+    {
+        fprintf(stderr, "the control loop's wake cannot be made: it ticks every %d ms\n", IDLE_INTERVAL_MS);
+        socket_set_idle_interval(IDLE_INTERVAL_MS);
+    }
     return 0;
 }
 

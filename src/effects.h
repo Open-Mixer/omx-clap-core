@@ -178,7 +178,13 @@ void effects_show_ui_at_add(int on);
 /* the word --thread-pool takes, qualified, off or on: 1 with *mode set, 0 for any other */
 int effects_thread_pool_word(const char *word, int *mode);
 void effects_set_thread_pool(int mode);
+/* control thread, the socket loop's idle call: the wake taken, then every instance's tick. It runs when there is work, a
+ * wake (omx_clap_host_wake) or a deadline effects_next_due_ms gave, never at an interval (docs/control-loop.md) */
 void effects_idle(void);
+/* control thread, before each wait of the socket loop: the milliseconds until the next deadline the host has work at
+ * (a plugin timer, a monitored output's read, the global client's open or retire, a held xruns line, a relayout or
+ * writes waiting, a plugin window), 0 for now, -1 for none: with none the loop sleeps until a command or a wake */
+int effects_next_due_ms(void);
 
 
 /*

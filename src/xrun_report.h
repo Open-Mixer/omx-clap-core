@@ -83,4 +83,17 @@ static inline int xrun_report_due(xrun_report_t *report, uint64_t now_ms, uint64
     return 1;
 }
 
+/* the milliseconds until xrun_report_due writes a line: -1 while the count is the one the last line said, 0 when one is
+ * due now, else what the one-a-second limit still holds it back. The control thread's deadline (docs/control-loop.md) */
+static inline int64_t xrun_report_wait_ms(xrun_report_t *report, uint64_t now_ms)
+{
+    uint64_t seen = (uint64_t)atomic_load_explicit(&report->count, memory_order_relaxed);
+
+    if (seen == report->written)
+        return -1;
+    if (!report->has_written || now_ms - report->written_at_ms >= XRUN_REPORT_MIN_INTERVAL_MS)
+        return 0;
+    return (int64_t)(XRUN_REPORT_MIN_INTERVAL_MS - (now_ms - report->written_at_ms));
+}
+
 #endif /* XRUN_REPORT_H */

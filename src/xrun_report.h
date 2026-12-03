@@ -27,7 +27,7 @@
 * writes `xruns <count>` on its feedback port, the count since its start, when it changes and at most once a second.
 * The daemon attributes a window's xruns to the members of the worker (plugin-hostd's grouping planner).
 *
-* JACK's xrun callback runs on a thread of its own and only counts. The control thread's idle tick asks whether a line
+* JACK's xrun callback runs on a thread of its own, counts and wakes the control thread. Its tick asks whether a line
 * is due and writes it: the callback never touches a socket. The first line is written for the first xrun, not at
 * start: a worker that has had none writes none, as an older worker writes none, and the daemon reads both as no xruns.
 *

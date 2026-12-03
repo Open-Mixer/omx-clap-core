@@ -44,7 +44,7 @@ while its work does.
 |---|---|---|
 | a command | the controller | the socket, as now |
 | `request_callback`, `request_restart`, a params or note-ports rescan, voice info, tail, latency changed, a log line | the plugin, from any thread, the audio thread included | a wake |
-| param events the plugin emitted (`param_events_take`) | the audio thread | a wake on the ring's empty-to-non-empty step |
+| param events the plugin emitted (`param_events_take`) | the audio thread | a wake on each push: one load while a wake waits, so the reader never misses an event it raced |
 | an ABI clobber record, a thread pool late count | the audio thread | a wake when it is first recorded |
 | xruns, a buffer size, a latency or port change | JACK's callbacks (not real-time) | a wake |
 | CLAP timers (`timer-support`) | the plugin registers them | a deadline: the earliest timer's due time |
@@ -80,3 +80,35 @@ What proves it
 
 The cheap part, before any of it: `pool_late_note` asks the thread pool only while one runs. That is 9 % of the tick
 measured above.
+
+What was built
+--------------
+
+`src/control_wake.c` (libomx-clap, symbols `OMX_CLAP_CORE_0.39`) is the wake: `omx_clap_host_wake_fd` makes the
+eventfd, the epoll set holding it and every descriptor a plugin registers, the semaphore and the waker thread;
+`omx_clap_host_wake` is the post; `omx_clap_host_wake_take` opens each tick. `effects_next_due_ms` (omx-clap-host) is the
+deadline function, `socket_set_wake` (plugin-hostd-protocol) the loop that waits on both. One change from the table
+above: a parameter event wakes on each push, not only on the ring's empty-to-non-empty step. That step is read with the
+reader's index, which the control thread may move between the producer's read and its store, and a wake missed there
+leaves the event in the ring until the next one; the pending flag makes every push after the first a load.
+
+`monitor_output_off` is answered `resp -902` by omx-clap-host, before this change and after: `src/main.c` registers it
+under `HOST_DISPATCH_HAS_MONITOR_OUTPUT_OFF`, which no plugin-hostd-protocol defines. A monitor still ends with the
+connection that set it, and its deadline with it.
+
+Measured
+--------
+
+`make test-control-wake` on omx, in the b400 bench image (Fedora 45, PipeWire's JACK, a private graph), the host's main
+thread's schedstat around each window:
+
+| | the 50 Hz tick (base) | woken by work |
+|---|---|---|
+| three instances, nothing monitored, 10 s | 495 wake-ups, 28.52 ms on a CPU | 0 wake-ups, 0.00 ms |
+| one output monitored, 2 s | 100 | 99 |
+| its connection ended, 3 s | 150 | 0 |
+| a parameter event of the audio thread to the feedback socket | 19.398 ms | 0.178 ms |
+
+`make test-control-wake-sabotage`: the push's wake gone, the event never arrives; the monitored output's deadline gone,
+0 wake-ups monitored; the interval of old, 148 wake-ups in 3 s idle; the take gone, the loop spins (2993 ms on a CPU in
+3 s). `make test-rt-gate-wake-sabotage`: the post made an eventfd write, read red as RT-IO from `param_out_push`.

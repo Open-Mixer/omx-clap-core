@@ -234,7 +234,12 @@ between
 and
 .BI "param_gesture " "N param " end
 when its user holds the control, in the plugin's order, the last value of
-each parameter per idle tick.
+each parameter the tick finds: the push from the audio thread wakes the
+control thread for it at once.
+The control thread is woken by work, never by a clock: a command, a wake a
+plugin or JACK makes, or a deadline that exists only while its work does (a
+plugin timer, a monitored output at the host read rate, a held xruns line);
+with none it sleeps.
 .BI "show_external_ui " N
 puts the plugin's own window on the display, over clap.gui, trying in order:
 Wayland floating, on the compositor
@@ -244,7 +249,9 @@ on the X display
 .B DISPLAY
 names, set into a window of the host's titled with the plugin's name; X11
 floating. The first the plugin offers whose display answers is taken. Its
-timers and descriptors run on the host's idle tick.
+timers and descriptors run on the host's control thread: a descriptor wakes
+it when ready, a timer when due, and the open window's display at the host
+read rate while it is open.
 .BI "hide_external_ui " N
 takes it off the display and keeps it;
 .B remove

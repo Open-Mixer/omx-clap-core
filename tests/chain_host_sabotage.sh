@@ -195,7 +195,7 @@ arm head-remove src/effects.c 's/^        if (effect->chain)$/        if (0)/' \
     'remove 12: pass alone in its own client'
 
 # 7. members of different widths share a chain (#232): the old rule, one width end to end, put back
-arm width src/effects.c '/^static int member_fits/,/^}/s/^    return effect->in_ports >= 1u .*$/    return effect->in_ports == head->out_ports \&\& effect->out_ports == head->out_ports;/' \
+arm width src/effects.c '/^static int member_fits/,/^}/s/^    else if (effect->in_ports > width || effect->out_ports > width)$/    else if (effect->in_ports != head->out_ports || effect->out_ports != head->out_ports)/' \
     'chain: chain 10 18 19 -> '
 
 # 7b. and the library's walk is at least stereo: a mono head's walk only as wide as the head, the stereo member refused
@@ -208,7 +208,7 @@ arm outputs-wide src/effects.c '/^static void chain_outputs/,/^}/s/^    head_out
     'the mono head.s node has out and out_2'
 
 # 8. a member with a note port is no refusal (#400): the refusal of the first version taken back
-arm note-port src/effects.c 's/^        \/\/ every member.s main input and output of one channel or more and no wider than the head.s walk; a change of$/        if (i > 0 \&\& (effect->midi_port || effect->midi_out_port))\n            return ERR_INVALID_OPERATION;\n&/' \
+arm note-port src/effects.c 's/^        \/\/ every member.s main output of one channel or more, its main ports no wider than the head.s walk; a member of$/        if (i > 0 \&\& (effect->midi_port || effect->midi_out_port))\n            return ERR_INVALID_OPERATION;\n&/' \
     'chain: chain 9 15 13 -> '
 
 # 8b. and the member gets its note port again in a client of its own: the client made ready for it registers none

@@ -448,6 +448,9 @@ int lv2_world_load_data(const char *path);
 uint32_t lv2_bundle_count(const struct lv2_bundle *bundle);
 const char *lv2_bundle_uri(const struct lv2_bundle *bundle, uint32_t index);
 const char *lv2_bundle_name(const struct lv2_bundle *bundle, uint32_t index);
+/* whether the plugin at `index` is an lv2:InstrumentPlugin by its data (rdf:type): its descriptor's CLAP feature is then
+ * "instrument", not "audio-effect"; 0 for an index past the bundle's plugins */
+int lv2_bundle_instrument(const struct lv2_bundle *bundle, uint32_t index);
 
 /* one preset of a bundle: the plugin it applies to, its URI (the load key clap.preset-load takes) and its label; return
  * nonzero to stop the listing */

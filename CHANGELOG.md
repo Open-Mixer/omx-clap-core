@@ -4,6 +4,21 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- An LV2 instance's worker thread sleeps until a request is scheduled (plugin-hostd#377): it waited on its semaphore
+  with a 1 ms timeout (workerPollUs) and woke about a thousand times a second to find its ring empty, 2.5 times per
+  48 kHz / 128 block for each LV2 plugin with a worker (sfizz, Guitarix, NAM, AIDA-X). Every push posts the semaphore,
+  so it now waits on the post alone; an instance whose semaphore could not be made still polls. lv2/tests/lv2_run_test's
+  `worker sleeps` arm: 0 wake-ups in 200 ms idle (188 with the timed wait put back), and a request after the sleep is
+  worked at once.
+- `omx-clap-host --capabilities` says how many members a chain holds, `chain_members=64` (OMX_CLAP_CHAIN_MEMBERS_MAX),
+  so plugin-hostd opens a next chain where one is full instead of having the 65th member refused (plugin-hostd#390).
+- An instrument may head a chain (#300), and two may share one (a layer): a synth followed by its effects runs in one
+  client. The library takes a member of no main input, its output summed with what reaches it at the wider width, and a
+  cycle of no input port; omx-clap-host feeds the head's midi_in to every instrument of the chain and hands an
+  instrument's declared audio input silence. An LV2 plugin of class lv2:InstrumentPlugin now has the CLAP feature
+  instrument (it had audio-effect), as the scan reports it.
+  `make test-chain-instrument`: synth -> x 0.1 reads 0.05567 RMS (-25.09 dBFS), two synths layered 0.11133; the line
+  answered -902 before.
 - A modulation or a gesture is a record of its own kind (#287): the CLAP event type rides in the record's padding (0 a
   plain value) and the stage's event sink builds that event with the plugin's cookie, where the instance kept 512 tags
   (8 KB) to rewrite a value event when the plugin read it. `omx_clap_param_push_kind` and `omx_hosted_queue_push_typed`

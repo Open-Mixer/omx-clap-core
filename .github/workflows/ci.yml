@@ -684,8 +684,9 @@ jobs:
             make test-chain-host
             make test-chain-identity
             make test-chain-host-stall
+            make test-chain-instrument
           else
-            echo "::warning::test-chain-host, test-chain-identity and test-chain-host-stall SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
+            echo "::warning::test-chain-host, test-chain-identity, test-chain-host-stall and test-chain-instrument SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
           fi
 
       # The chain's members walked on JACK's thread while the control thread joins, frees and lets go of members, the

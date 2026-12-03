@@ -201,6 +201,8 @@ static int g_configured;
 static __thread char g_last_refusal[OMX_CLAP_LV2_WHY_MAX];
 
 static const char *const g_features[] = { CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, NULL };
+// an lv2:InstrumentPlugin's (lv2_bundle_instrument): a host takes it as a synth, a chain as a source (docs/chain.md)
+static const char *const g_features_instrument[] = { CLAP_PLUGIN_FEATURE_INSTRUMENT, NULL };
 
 
 /*
@@ -1759,7 +1761,7 @@ static const clap_plugin_descriptor_t *factory_descriptor(const clap_plugin_fact
     return index < lv2_bundle_count(slot->bundle) ? &slot->descs[index] : NULL;
 }
 
-static void descriptor_fill(clap_plugin_descriptor_t *d, const char *uri, const char *name)
+static void descriptor_fill(clap_plugin_descriptor_t *d, const char *uri, const char *name, int instrument)
 {
     memset(d, 0, sizeof(*d));
     d->clap_version = (clap_version_t)CLAP_VERSION_INIT;
@@ -1771,7 +1773,7 @@ static void descriptor_fill(clap_plugin_descriptor_t *d, const char *uri, const 
     d->support_url = "";
     d->version = "";
     d->description = "";
-    d->features = g_features;
+    d->features = instrument ? g_features_instrument : g_features;
 }
 
 static const clap_plugin_t *factory_create(const clap_plugin_factory_t *factory, const clap_host_t *host, const char *id)
@@ -1800,10 +1802,13 @@ static const clap_plugin_t *factory_create(const clap_plugin_factory_t *factory,
     s->lv2 = lv2;
     s->port_symbols = port_symbols_usable(lv2);
     s->host = host;
-    descriptor_fill(&s->desc, lv2->uri, lv2->uri);
+    descriptor_fill(&s->desc, lv2->uri, lv2->uri, 0);
     for (uint32_t i = 0; i < lv2_bundle_count(slot->bundle); i++)
         if (strcmp(lv2_bundle_uri(slot->bundle, i), id) == 0)
+        {
             s->name = strdup(slot->descs[i].name);
+            s->desc.features = slot->descs[i].features;
+        }
     if (s->name)
         s->desc.name = s->name;     // the plugin may outlive the entry: its descriptor is its own
     s->plugin.desc = &s->desc;
@@ -2049,7 +2054,7 @@ const clap_plugin_entry_t *omx_clap_lv2_entry(const char *bundle_path, char why[
         return NULL;
     }
     for (i = 0; i < n; i++)
-        descriptor_fill(&slot->descs[i], lv2_bundle_uri(bundle, i), lv2_bundle_name(bundle, i));
+        descriptor_fill(&slot->descs[i], lv2_bundle_uri(bundle, i), lv2_bundle_name(bundle, i), lv2_bundle_instrument(bundle, i));
     slot->bundle = bundle;
     slot->refs = 1;
     slot->entry.clap_version = (clap_version_t)CLAP_VERSION_INIT;

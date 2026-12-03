@@ -21,9 +21,9 @@ A member is one of two kinds, given in `struct omx_clap_chain_member`:
 
 Every member carries:
 
-- its channel layout: its main input and output widths, each from 1 to the chain's `channels`, fixed at create (a
-  width of 0 or past `channels` is refused `OMX_CLAP_CHAIN_ERR_WIDTH`). A member's widths need not be its
-  neighbours': see Widths below.
+- its channel layout: its main input width from 0 to the chain's `channels` and its output width from 1 to it, fixed at
+  create (an output of 0 or a width past `channels` is refused `OMX_CLAP_CHAIN_ERR_WIDTH`). A member of no input is a
+  source, an instrument (#300): see Sources below. A member's widths need not be its neighbours': see Widths below.
 - a bypass flag. A bypassed member is not in the cycle's walk at all: no call, no copy, and no latency. The member
   before it hands its output straight to the member after it. A bypassed member whose widths are not the walk's where
   it stands stays in the walk as its width change alone (Widths).
@@ -51,9 +51,21 @@ both channels, one of 2 in and 1 out sums them. A bypassed member as wide as the
 So a bypass, a removal and an insertion never leave two neighbours that do not meet: every pair is matched in the
 cycle, with no allocation (the match block is allocated at create beside the two blocks between members).
 
+### Sources
+
+A member of no main input is a source: an instrument, a synth followed by its effects being the most common Zynthian
+chain (#300; 16 of the 18 synths of zynthian.org/engines were refused before). Its output is summed with what reaches
+it, as JACK sums two links into one port, at the wider of the two widths: at a chain's head nothing reaches it and the
+walk starts at its output; after another source it is a layer, both heard (Sfizz and Pianoteq in one chain); a mono
+source after a stereo walk is given to both channels, never sums the walk into mono. The members after it are matched
+to that width as every width change is. A chain headed by a source has no input: its caller has no input port,
+`omx_clap_chain_process_ports(chain, NULL, 0, outputs, n_out, frames)` runs it, and a caller's input handed anyway is
+not heard. Bypassed, a source passes what reaches it, silence at the head.
+
 At most `OMX_CLAP_CHAIN_MEMBERS_MAX` (64) members, the prototype's `CHAIN_MAX`; one more is refused
-`OMX_CLAP_CHAIN_ERR_FULL`. A member is named by the id `omx_clap_chain_add` returns, a number never reused by that
-chain.
+`OMX_CLAP_CHAIN_ERR_FULL`. omx-clap-host says this number as `chain_members=64` in its `--capabilities`, so a planner
+(plugin-hostd) reads it from the host it runs and opens another chain where one is full, never a copy of it. A member
+is named by the id `omx_clap_chain_add` returns, a number never reused by that chain.
 
 ## Latency
 
@@ -179,6 +191,14 @@ and freed by the library. The functions are in the version node `OMX_CLAP_CORE_0
   0.75; the fake stereo-mono plugin then the mono-stereo one gives +0.75 and -0.75; through
   `omx_clap_chain_process_ports`, one input to two outputs gives the tone at 1.0 on both, and two inputs to one output
   0.75; a bypassed 1 in 2 out gives its input to both, a bypassed 2 in 1 out the sum, neither running its gain;
+- a source heads a chain (`t_source_head`), on the same tone: a mono source at 0.5 then a stereo member (x 0.5) gives
+  0.25 on both outputs through `omx_clap_chain_process_ports(chain, NULL, 0, ...)`, and the same with a chain input of
+  0.125 handed anyway, which is not heard; bypassed, silence, the source not called; two sources (0.5, 0.25) layered
+  before the x 0.5 member give 0.375, and each alone, the other bypassed, 0.25 and 0.125; a mono source after a stereo
+  one keeps the walk stereo (0.375 on both, not 0.5 of an L+R); a source after an effect over one buffer list gives
+  0.5 of the tone + 0.0625; a stereo source into a mono member gives the sum, 0.5; an empty chain of no input gives
+  silence. `make test-chain-sabotage` puts back the refusal of a source and of a cycle of no input, drops the sum,
+  sums at the source's own width, and lets the caller's input into a source head, each red on its check;
 - every structure of the wrong `abi` or `size` is refused with `OMX_CLAP_CHAIN_ERR_ABI`, and nothing is written to it;
 - the cycles on a thread of their own while the control thread bypasses, adds and removes members hundreds of times:
   every block is one whole walk, never part of the old one and part of the new.
@@ -238,10 +258,20 @@ chain's sum between them.
 
 ### What a line may name
 
-Every member is an instance this host holds, named once and in no other chain of this host, with a main input and a
-main output of one channel or more, none wider than the head's walk: the library's chain at least stereo and as wide as
-the head's main ports. The members' widths need not meet: a mono head takes stereo members, a stereo head a mono one,
-and every width change between them is matched (Widths). Anything else answers `resp -902` with the reason on
+Every member is an instance this host holds, named once and in no other chain of this host, with a main output of one
+channel or more and, unless it is the head, a main input of one channel or more, none wider than the head's walk: the
+library's chain at least stereo and as wide as the head's main ports. The members' widths need not meet: a mono head
+takes stereo members, a stereo head a mono one, and every width change between them is matched (Widths). A member of
+no main input is an instrument (#300, Sources), and so is a plugin that declares the CLAP feature `instrument` and has a
+note input, whatever audio input it also declares: Pianoteq's LV2 has one and plays nothing from it, and an LV2 plugin's
+`lv2:InstrumentPlugin` class is that feature. The library is handed such a member as a source (no input), and the
+host hands its declared input silence, as Zynthian links no audio into a synth. At the head the chain's node is its
+client, with its note input and its outputs (and an input port that is not heard); after the head it is a layer, its
+output summed with what reaches it. Every instrument of
+the chain hears the chain's notes, its head's `midi_in`, as Zynthian feeds a chain's MIDI to each of its synths; an
+instrument also hears its own note verbs. A refusal names its reason on stderr: `chain <n>: effect_<m> (<i> in, <o>
+out) has no main output`, or `is wider than effect_<h>'s walk (<w>)`, the same for an add `chain_expect` names.
+Anything else answers `resp -902` with the reason on
 stderr, or `resp -3` for an instance this host does not hold, and changes nothing: the members run one client each.
 plugin-hostd then ends the chain and runs each member in a worker of its own, and answers its own `chain` with `resp -501`.
 The protocol has no code of its own for these refusals; the reason is the
@@ -333,6 +363,22 @@ quarantined member that is not the head takes none of them, and the chain rejoin
   narrows a mono head's walk to one channel, and drops the outputs past the head's own, each red on its check; `make
   test-chain-sabotage` drops the copy of a mono output to the second channel and the second channel from a mono sum,
   each red on the level it breaks.
+- `make test-chain-instrument` (`tests/chain_instrument_e2e.sh`, in a PipeWire of its own, in CI beside
+  `test-chain-host`): `tests/fake_synth.clap`'s stereo synth heads `tests/fault-14.clap` (x 0.1) by `chain 7 10 11`, one
+  node with `midi_in`, `out_1`, `out_2` and no input; a note at velocity 100 from `tests/jack_synth_probe` reads 0.5567
+  RMS (-5.09 dBFS) from the synth alone and 0.05567 (-25.09 dBFS) on both outputs of the chain, silence before and
+  after; the mono synth heading the stereo gain registers `out_2` and reads 0.05567 on both; the stereo synth, the mono
+  synth and the gain in one chain (a layer) read 0.11133 (-19.07 dBFS), each synth alone, the other bypassed, 0.05567,
+  the second fed only by the head's `midi_in`; an instrument `chain_expect` adds after the gain reads 0.61237. Before
+  #300 the line answered `resp -902` and the note read 0.5567, the gain never run. `synth-in`, an instrument that
+  declares a main input and adds it to its output: layered after the synth 0.11133 (handed the walk it would read
+  0.16700), at the head of the gain 0.05567. `make test-chain-host-sabotage` refuses an instrument again, keeps the
+  head's notes from the members, and hands `synth-in` the walk, each red on its step.
+- `bench/chain-instruments-pi.sh`, on a Zynthian Pi 5 (aarch64, a private jackd, dummy, 48 kHz / 256): sfizz (the
+  Salamander grand) and Pianoteq 9's LV2 (which declares `audio_in_1`) in one chain, `chain 9 1 2`, one note at velocity
+  100 into sfizz's `midi_in`: sfizz alone -28.71 dBFS RMS in a client of its own and -28.71 in the chain (Pianoteq
+  bypassed); Pianoteq alone -27.49 and -27.50 (sfizz bypassed, fed sfizz's `midi_in`); both -24.30. Before Pianoteq
+  was a source by its class, the pair read -inf: it was fed neither notes nor silence.
 - `make test-chain-host-tsan` (`tests/chain_host_tsan.sh`): the host and the core under ThreadSanitizer, 40 rounds of
   joins, a move, a member freed and added again, another head and the first one back, while the quantum changes all
   along (each change the head's buffer-size callback walking the members, each new client's thread-init callback

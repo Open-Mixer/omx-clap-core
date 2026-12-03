@@ -39,8 +39,8 @@
 * joined at deactivate, before LV2 deactivate. Two rings (omx_msgring.h), requests and responses. schedule_work never waits:
 * a full request ring answers LV2_WORKER_ERR_NO_SPACE and is counted. respond is legal only inside work(), which a
 * thread-local marker says; a stray one is refused and struck. schedule_work wakes the worker with a semaphore post, which
-* neither allocates nor waits, so a request is worked at once and its response lands on the next block; worker_poll_us
-* is only the longest the worker sleeps unwoken.
+* neither allocates nor waits, so a request is worked at once and its response lands on the next block. The worker sleeps
+* on that semaphore until a post; worker_poll_us is the longest it sleeps unwoken only when the semaphore could not be made.
 *
 ************************************************************************************************************************
 */
@@ -52,6 +52,7 @@
 ************************************************************************************************************************
 */
 
+#include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
@@ -763,18 +764,31 @@ static uint32_t worker_service(struct lv2_instance *in)
     return done;
 }
 
-/* the worker thread: services the request ring each time schedule_work wakes it, and at worst every worker_poll_us */
+/* the worker thread: services the request ring each time schedule_work wakes it. Every push to the ring posts the
+ * semaphore (schedule_work, and worker_stop after it sets worker_quit), and a post is counted, never lost, so with the
+ * semaphore made the thread sleeps until a post: a timer would only wake it to find the ring empty, worker_poll_us a
+ * time, about a thousand times a second for each LV2 instance with a worker (plugin-hostd#377). Only an instance whose
+ * semaphore could not be made polls, at worst every worker_poll_us.
+ * pre: in is started by worker_start (ring_mem set); post: worker_quit was set, and every request pushed before it was
+ * serviced or is left for worker_drain */
 static void *worker_main(void *arg)
 {
     struct lv2_instance *in = arg;
     const uint32_t us = lv2_core_config()->worker_poll_us;
 
+    assert(in && in->ring_mem);
     while (!atomic_load_explicit(&in->worker_quit, memory_order_acquire))
     {
         struct timespec until;
 
         if (worker_service(in) != 0)
             continue;
+        if (in->wake_made)
+        {
+            while (sem_wait(&in->wake) != 0 && errno == EINTR)
+                ;
+            continue;
+        }
         clock_gettime(CLOCK_REALTIME, &until);
         until.tv_sec += (time_t)(us / 1000000u);
         until.tv_nsec += (long)(us % 1000000u) * 1000L;

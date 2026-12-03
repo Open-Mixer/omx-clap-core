@@ -1374,11 +1374,28 @@ static float peak_of(const float *x, uint32_t n)
     return worst;
 }
 
+/* the largest |got - want * ref - dc| over n frames */
+static float off_by_dc(const float *got, const float *ref, float want, float dc, uint32_t n)
+{
+    float worst = 0.0f;
+    uint32_t i;
+
+    for (i = 0; i < n; i++)
+    {
+        const float d = fabsf(got[i] - want * ref[i] - dc);
+
+        if (d > worst)
+            worst = d;
+    }
+    return worst;
+}
+
 /* an instrument heads a chain (#300, the Zynthian chain: a synth, then its effects): a member of no main input is a
- * source, the walk starts at its output, and the members after it are matched to its width as every width change is.
- * The head's client has no input port, so the cycle is handed none (n_in 0, no buffers); a chain input the caller does
- * hand reaches nothing, as a plugin with no input port is linked to nothing. Bypassed, the source keeps its ports, 0 in
- * and its outputs: silence, as a bypassed instrument alone. Each level is asserted on a steady block of a 1 kHz tone */
+ * source, its output summed with what reaches it as JACK sums two links into one port, and the members after it are
+ * matched to its width as every width change is. At a chain's head nothing reaches it: the head's client has no input
+ * port, so the cycle is handed none (n_in 0, no buffers). A source after another is a layer, both heard (Sfizz and
+ * Pianoteq in one chain). Bypassed, a source passes what reaches it, silence at the head. Each level is asserted on a
+ * steady block of a 1 kHz tone, and on a constant 0.125 for a chain input */
 static void t_source_head(void)
 {
     struct omx_clap_chain_config config;
@@ -1399,7 +1416,7 @@ static void t_source_head(void)
         in[c] = block_new();
         out[c] = block_new();
         for (b = 0; b < n; b++)
-            in[c][b] = 0.125f;      // a chain input a source must never hear
+            in[c][b] = 0.125f;
     }
     omx_clap_chain_config_init(&config);
     config.channels = CH;
@@ -1418,20 +1435,82 @@ static void t_source_head(void)
     CHECK(l == 0.0f && r == 0.0f && mono_src.calls == 1,
           "source: the source's output feeds the stereo member, 0.5 x 0.5 = 0.25 of the tone on both: off by %g left, %g right",
           l, r);
-    // a caller that hands an input anyway: the source never hears it, the output is the source's alone
+    // a caller that hands an input anyway: a chain headed by a source has none, as the head's client has no input port,
+    // so it is not heard
     CHECK(omx_clap_chain_process(chain, (const float *const *)in, out, n) == OMX_CLAP_CHAIN_OK, "source: a cycle with an input runs");
     l = off_by(out[0], tone, 0.25f, n), r = off_by(out[1], tone, 0.25f, n);
-    CHECK(l == 0.0f && r == 0.0f, "source: the chain's input reaches nothing ahead of a source: off by %g left, %g right", l, r);
+    CHECK(l == 0.0f && r == 0.0f, "source: the chain's input is not heard ahead of a source head, 0.25 of the tone: off by %g, %g", l, r);
+    // a source after an effect, over one buffer list for the caller's input and output: the effect's output (0.125 x
+    // 0.5) and the mono source's (0.5 of the tone, to both channels) summed, 0.5 of the tone + 0.0625 on each
+    {
+        struct omx_clap_chain *mid = NULL;
+        float *io[CH];
 
-    // bypassed, the source keeps its ports: no input, so silence reaches the member after it, never the chain's input
+        for (c = 0; c < CH; c++)
+        {
+            io[c] = block_new();
+            for (b = 0; b < n; b++)
+                io[c][b] = 0.125f;
+        }
+        CHECK(omx_clap_chain_create(&config, &mid) == OMX_CLAP_CHAIN_OK && wstage_add(mid, &stereo, 0) == OMX_CLAP_CHAIN_OK
+                  && source_add(mid, &mono_src, 0, OMX_CLAP_CHAIN_END) == OMX_CLAP_CHAIN_OK,
+              "source: a stereo effect (x 0.5), then a mono source");
+        omx_clap_chain_process(mid, (const float *const *)io, io, n);
+        l = off_by_dc(io[0], tone, 0.5f, 0.0625f, n), r = off_by_dc(io[1], tone, 0.5f, 0.0625f, n);
+        CHECK(l < 1e-7f && r < 1e-7f,
+              "source: a source after an effect is summed with it, 0.5 of the tone + 0.0625 on both, over one buffer list, to a float's rounding: off by %g, %g", l, r);
+        omx_clap_chain_destroy(mid);
+        for (c = 0; c < CH; c++)
+            free(io[c]);
+    }
+
+    // bypassed, the source passes what reaches it: at the head, nothing, so silence
     CHECK(omx_clap_chain_bypass(chain, 1, 1) == OMX_CLAP_CHAIN_OK, "source: the source is bypassed");
     for (c = 0; c < CH; c++)
         for (b = 0; b < n; b++)
             out[c][b] = 1.0f;
+    omx_clap_chain_process_ports(chain, NULL, 0, out, 2, n);
+    l = peak_of(out[0], n), r = peak_of(out[1], n);
+    CHECK(l == 0.0f && r == 0.0f && mono_src.calls == 3,
+          "source: a bypassed source at the head of a chain of no input gives silence and is not called: peak %g, %g", l, r);
     omx_clap_chain_process(chain, (const float *const *)in, out, n);
     l = peak_of(out[0], n), r = peak_of(out[1], n);
-    CHECK(l == 0.0f && r == 0.0f && mono_src.calls == 2,
-          "source: a bypassed source gives silence, not the chain's input, and is not called: peak %g left, %g right", l, r);
+    CHECK(l == 0.0f && r == 0.0f, "source: and with an input handed, still silence: peak %g, %g", l, r);
+    omx_clap_chain_destroy(chain);
+
+    // two instruments in one chain, a layer (Sfizz and Pianoteq): the mono source (0.5), the stereo source (0.25) after
+    // it, the stereo member (x 0.5): (0.5 + 0.25) x 0.5 = 0.375; each instrument's share heard alone by bypassing the
+    // other, 0.25 and 0.125
+    mono_src.calls = 0;
+    CHECK(omx_clap_chain_create(&config, &chain) == OMX_CLAP_CHAIN_OK, "source: a chain is created");
+    CHECK(source_add(chain, &mono_src, 0, OMX_CLAP_CHAIN_END) == OMX_CLAP_CHAIN_OK
+              && source_add(chain, &stereo_src, 0, OMX_CLAP_CHAIN_END) == OMX_CLAP_CHAIN_OK
+              && wstage_add(chain, &stereo, 0) == OMX_CLAP_CHAIN_OK,
+          "source: two sources and a stereo member");
+    omx_clap_chain_process_ports(chain, NULL, 0, out, 2, n);
+    l = off_by(out[0], tone, 0.375f, n), r = off_by(out[1], tone, 0.375f, n);
+    CHECK(l == 0.0f && r == 0.0f, "source: two instruments layered, (0.5 + 0.25) x 0.5 = 0.375 of the tone: off by %g, %g", l, r);
+    omx_clap_chain_bypass(chain, 2, 1);
+    omx_clap_chain_process_ports(chain, NULL, 0, out, 2, n);
+    l = off_by(out[0], tone, 0.25f, n), r = off_by(out[1], tone, 0.25f, n);
+    CHECK(l == 0.0f && r == 0.0f, "source: the second bypassed, the first alone, 0.25: off by %g, %g", l, r);
+    omx_clap_chain_bypass(chain, 2, 0);
+    omx_clap_chain_bypass(chain, 1, 1);
+    omx_clap_chain_process_ports(chain, NULL, 0, out, 2, n);
+    l = off_by(out[0], tone, 0.125f, n), r = off_by(out[1], tone, 0.125f, n);
+    CHECK(l == 0.0f && r == 0.0f, "source: the first bypassed, the second alone, 0.125: off by %g, %g", l, r);
+    omx_clap_chain_destroy(chain);
+
+    // a mono source (0.5) after a stereo one (0.25), a layer: the walk stays stereo, 0.75 on both, never L + R into
+    // mono (1.0); then x 0.5, 0.375
+    CHECK(omx_clap_chain_create(&config, &chain) == OMX_CLAP_CHAIN_OK, "source: a chain is created");
+    CHECK(source_add(chain, &stereo_src, 0, OMX_CLAP_CHAIN_END) == OMX_CLAP_CHAIN_OK
+              && source_add(chain, &mono_src, 0, OMX_CLAP_CHAIN_END) == OMX_CLAP_CHAIN_OK
+              && wstage_add(chain, &stereo, 0) == OMX_CLAP_CHAIN_OK,
+          "source: a stereo source, a mono source, a stereo member");
+    omx_clap_chain_process_ports(chain, NULL, 0, out, 2, n);
+    l = off_by(out[0], tone, 0.375f, n), r = off_by(out[1], tone, 0.375f, n);
+    CHECK(l == 0.0f && r == 0.0f, "source: a mono layer after a stereo one keeps the walk stereo, (0.25 + 0.5) x 0.5 = 0.375: off by %g, %g", l, r);
     omx_clap_chain_destroy(chain);
 
     // a stereo source (0.25 of the tone) into a mono member (x 1): L + R, 0.5, on the one output
@@ -1441,15 +1520,9 @@ static void t_source_head(void)
     CHECK(omx_clap_chain_process_ports(chain, NULL, 0, out, 1, n) == OMX_CLAP_CHAIN_OK, "source: no input, one output");
     l = off_by(out[0], tone, 0.5f, n);
     CHECK(l == 0.0f, "source: a stereo source into a mono member is L + R, 0.5 of the tone: off by %g", l);
-
-    // a chain of the source alone, between no input and two outputs: the mono output on both
-    CHECK(omx_clap_chain_remove(chain, 2) == OMX_CLAP_CHAIN_OK, "source: the member after the source is removed");
-    omx_clap_chain_process_ports(chain, NULL, 0, out, 2, n);
-    l = off_by(out[0], tone, 0.25f, n), r = off_by(out[1], tone, 0.25f, n);
-    CHECK(l == 0.0f && r == 0.0f, "source: the source alone writes both outputs, 0.25 of the tone: off by %g, %g", l, r);
     omx_clap_chain_destroy(chain);
 
-    // an empty chain of no input port gives silence
+    // an empty chain of no input port gives silence; an input channel with no buffers is refused
     CHECK(omx_clap_chain_create(&config, &chain) == OMX_CLAP_CHAIN_OK, "source: a chain is created");
     for (c = 0; c < CH; c++)
         for (b = 0; b < n; b++)

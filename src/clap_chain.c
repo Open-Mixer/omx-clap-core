@@ -68,6 +68,8 @@ struct chain_step
     omx_clap_chain_process_fn process;
     void *ctx;
     uint32_t in_channels, out_channels;     // its widths: what reaches it is matched to the first, it writes the second
+    uint32_t source_channels;               // a source's own output width (in_channels 0): out_channels is the walk's
+                                            // after it, the wider of that and what reaches it (run_source)
 };
 
 /* the walk a cycle reads: the non-bypassed members in order, and a bypassed member whose widths are not the walk's
@@ -76,6 +78,8 @@ struct chain_step
 struct chain_plan
 {
     uint32_t steps;
+    uint32_t in_channels;                   // the walk's input width, its first member's: 0 for a source, whose chain
+                                            // hears no input of its caller's
     struct chain_step step[OMX_CLAP_CHAIN_MEMBERS_MAX];
 };
 
@@ -159,22 +163,29 @@ static void publish(struct omx_clap_chain *chain)
     running = 0;
     // the width that reaches the first member is its own input's: the caller's ports are matched to it
     width = chain->count ? chain->slot[0].in_channels : chain->channels;
+    next->in_channels = width;
     for (i = 0; i < chain->count; i++)
     {
         const struct chain_slot *slot = &chain->slot[i];
         const int runs = !slot->bypass;
 
-        // a bypassed member as wide as the walk in and out is no step at all: no call, no copy
-        if (!runs && slot->in_channels == width && slot->out_channels == width)
+        // a source's output is summed with what reaches it at the wider of the two widths, so a mono synth after a
+        // stereo one keeps the walk stereo (run_source)
+        const uint32_t out = slot->in_channels == 0 && width > slot->out_channels ? width : slot->out_channels;
+
+        // a bypassed member as wide as the walk in and out is no step at all: no call, no copy; nor is a bypassed
+        // source no wider than the walk, which passes what reaches it
+        if (!runs && (slot->in_channels == width || slot->in_channels == 0) && out == width)
             continue;
         next->step[next->steps].instance = runs ? slot->instance : NULL;
         next->step[next->steps].process = runs ? slot->process : NULL;
         next->step[next->steps].ctx = runs ? slot->ctx : NULL;
         next->step[next->steps].in_channels = slot->in_channels;
-        next->step[next->steps].out_channels = slot->out_channels;
+        next->step[next->steps].out_channels = out;
+        next->step[next->steps].source_channels = slot->out_channels;
         next->steps++;
         running += (uint32_t)runs;
-        width = slot->out_channels;
+        width = out;
     }
     atomic_store(&chain->live, next);
     while (atomic_load(&chain->in_cycle) != 0u)
@@ -328,8 +339,8 @@ int omx_clap_chain_add(struct omx_clap_chain *chain, const struct omx_clap_chain
     slot.bypass = member->bypass != 0;
     // any width from one channel to the chain's joins: a width change between neighbours is matched as a host routes
     // one port to another (match_width), never refused. A member of no channel in is a source (an instrument, #300):
-    // it reads nothing, so the walk starts again at its output. A member wider than the chain's blocks, or of no
-    // channel out, is refused
+    // its output is summed with what reaches it (run_source). A member wider than the chain's blocks, or of no channel
+    // out, is refused
     if (slot.in_channels > chain->channels || slot.out_channels == 0 || slot.out_channels > chain->channels)
         return OMX_CLAP_CHAIN_ERR_WIDTH;
 
@@ -543,12 +554,50 @@ static void clamp_out(float *const *outputs, uint32_t n_out, uint32_t frames, st
         omx_hosted_count(&owed->stage.h.clamped_samples, moved);
 }
 
+/* a source's step (a member of no input, an instrument, #300), on the audio thread: what reaches it, `width` channels of
+ * `from` (none at the head of a chain whose caller has no input port), and the source's own output, `source_channels`
+ * wide, summed onto `to` at the step's `out_channels`, the wider of the two, as JACK sums two links into one port: a
+ * synth after a synth is a layer, both heard, and a mono one after a stereo one is given to both channels, never sums
+ * the stereo one into mono. What reaches it is matched into the match block before the source runs (`from` may be the
+ * caller's input and `to` its output, the same buffers). Bypassed, what reaches it alone. No allocation, no lock */
+static void run_source(struct omx_clap_chain *chain, const struct chain_step *step, const float *const *from, uint32_t width,
+                       float *const *to, uint32_t frames)
+{
+    const uint32_t n = step->out_channels, m = step->source_channels;
+    uint32_t c, i;
+
+    if (!step->instance && !step->process)
+    {
+        match_width(from, width, to, n, frames);
+        return;
+    }
+    if (width)
+        match_width(from, width, chain->match, n, frames);
+    // a source reads no input: it is handed the match block, never `from`, so no list it is given is its output. It
+    // writes its own m channels of `to`, then they are matched to the walk's n (m < n only for a mono source)
+    if (step->instance)
+        omx_clap_host_run_ports(step->instance, (const float *const *)chain->match, to, frames);
+    else
+        step->process(step->ctx, (const float *const *)chain->match, to, frames);
+    if (m != n)
+        match_width((const float *const *)to, m, to, n, frames);
+    if (width)
+        for (c = 0; c < n; c++)
+            for (i = 0; i < frames; i++)
+                to[c][i] += chain->match[c][i];
+}
+
 /* a member's step, on the audio thread: what reaches it, `width` channels of `from`, matched to its input's width in the
  * match block when the two differ, then the member run from there onto `to` (or, bypassed, its input matched to its
  * output's width). No allocation, no lock */
 static void run_step(struct omx_clap_chain *chain, const struct chain_step *step, const float *const *from, uint32_t width,
                      float *const *to, uint32_t frames, struct omx_clap_instance **owed)
 {
+    if (step->in_channels == 0)
+    {
+        run_source(chain, step, from, width, to, frames);
+        return;
+    }
     if (width != step->in_channels)
     {
         match_width(from, width, chain->match, step->in_channels, frames);
@@ -599,7 +648,9 @@ int omx_clap_chain_process_ports(struct omx_clap_chain *chain, const float *cons
     // the first member reads the chain's input, the last writes its output, each between them the block the member
     // before it wrote, the two blocks taken in turn so none is handed its input as its output; what reaches a member
     // is matched to its input's width, and the last member's output to the caller's
-    for (s = 0, from = inputs, width = n_in; s < plan->steps; s++, from = (const float *const *)to)
+    // a chain headed by a source has no input: its caller's, if any, is not heard, as a plugin with no input port is
+    // linked to nothing
+    for (s = 0, from = inputs, width = plan->in_channels ? n_in : 0; s < plan->steps; s++, from = (const float *const *)to)
     {
         const struct chain_step *step = &plan->step[s];
 

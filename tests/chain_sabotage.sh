@@ -116,9 +116,17 @@ arm source-head '/^int omx_clap_chain_add/,/^}/s/^    if (slot.in_channels > cha
 arm source-no-input '/^int omx_clap_chain_process_ports/,/^}/s/|| n_in > chain->channels/|| n_in == 0 || n_in > chain->channels/' \
     'a cycle of no input port runs'
 
-# 17. what reaches a source is nothing: the chain's input matched channel by channel instead of silence
-arm source-silent '/^static void match_width/,/^}/s/^        if (c >= n)$/        if (c >= n \&\& n)/' \
-    'a bypassed source gives silence'
+# 17. a source's output is summed with what reaches it: the sum dropped, a second instrument replaces the first
+arm source-sum '/^static void run_source/,/^}/s/to\[c\]\[i\] += chain->match\[c\]\[i\];/(void)0;/' \
+    'two instruments layered'
+
+# 18. a mono source after a stereo walk keeps it stereo: summed at the source's own width, the stereo walk L + R into mono
+arm source-wider '/^static void publish/,/^}/s/width > slot->out_channels ? width : slot->out_channels;/0 ? width : slot->out_channels;/' \
+    'a mono layer after a stereo one keeps the walk stereo'
+
+# 19. a chain headed by a source hears no input of its caller's: matched into it as any first member's
+arm source-no-caller-input 's/width = plan->in_channels ? n_in : 0;/width = n_in;/' \
+    'the chain.s input is not heard ahead of a source head'
 
 if [ "$failures" -ne 0 ]; then
     echo "FAIL chain sabotage: $failures arm(s) did not hold"

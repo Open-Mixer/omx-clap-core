@@ -11,7 +11,7 @@
  *   text     the label round-trips byte for byte, multi-byte UTF-8 included
  *   state    a state saved and loaded into a fresh instance keeps the path and the level
  *
- * Usage: clap_properties_test <build/lv2 directory>
+ * Usage: clap_properties_test <build/lv2 directory>     (PROPERTIES_TEST_DATA=<bundle>: a data bundle loaded first)
  */
 #include <limits.h>
 #include <math.h>
@@ -171,6 +171,10 @@ int main(int argc, char **argv)
     snprintf(bundle, sizeof(bundle), "%s/omx-property-fixture.lv2", argv[1]);
     entry = omx_clap_lv2_entry(bundle, lv2_why);
     CHECK(entry != NULL, "the fixture bundle's entry opens (%s)", lv2_why);
+    // PROPERTIES_TEST_DATA: a data bundle that declares the properties for a fixture copy whose TTL lists none (make
+    // test-supplements, plugin-hostd#417), loaded as omx-clap-host loads a plugin's data bundles: before it opens
+    if (getenv("PROPERTIES_TEST_DATA"))
+        CHECK(omx_clap_lv2_load_data(getenv("PROPERTIES_TEST_DATA")) == 0, "the data bundle %s loads", getenv("PROPERTIES_TEST_DATA"));
     if (!entry || !(a = open_one(entry, NULL, 0)))
         return 1;
 

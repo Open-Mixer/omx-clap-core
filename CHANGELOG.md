@@ -4,6 +4,15 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- The LSP samplers take their sample files through `patch_set` (plugin-hostd#417): omx-clap-host now installs
+  `omx-lv2-supplements.lv2`, a data bundle on the LV2 path that lists the sample files of LSP Sampler x1 and
+  Multi-Sampler as their `patch:writable` `atom:Path` parameters, which lsp-plugins' TTL omits (its generator lists a
+  path port only at the top of a plugin's ports, the samples sit in port sets). The adapter reads it as the plugin's
+  data bundle; jalv and Zynthian's engines read it too, and show a file controller per sample (8 for Sampler x1, 0
+  before). Rendered by `tools/lv2-supplements.py` from `lv2/supplements/supplements.json`. On the Zynthian Pi, LSP Sampler
+  x1 Stereo's `sf_0`: `resp -103 hosting.patch.not-writable` and silence before; `resp 0`, the note at -15.7 dBFS and
+  the same after a restart (correlation 1.0000), own and chain. `make test-supplements`: the property fixture with no
+  property in its TTL presents none (red), with its rendered supplement both, -12.00 dB through its file.
 - An LV2 instance's worker thread sleeps until a request is scheduled (plugin-hostd#377): it waited on its semaphore
   with a 1 ms timeout (workerPollUs) and woke about a thousand times a second to find its ring empty, 2.5 times per
   48 kHz / 128 block for each LV2 plugin with a worker (sfizz, Guitarix, NAM, AIDA-X). Every push posts the semaphore,

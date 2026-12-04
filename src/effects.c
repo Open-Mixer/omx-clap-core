@@ -661,8 +661,8 @@ static int clap_plugin_features_has(const char *const *features, const char *fea
 
 /* whether a chain takes `effect` as a source (#300, docs/chain.md Sources): a plugin of no main input, or one that
  * declares itself an instrument and has a note input, whatever audio input it also declares (Pianoteq's LV2 has one and
- * plays nothing from it). A source's output is summed with what reaches it, it is handed silence as its input, and it
- * hears the chain's notes. Pre: `effect` holds an instance. No allocation, no lock: the audio thread asks it too */
+ * plays nothing from it). After the head a source's output is summed with what reaches it, it is handed silence as its
+ * input (a layer), and it hears the chain's notes; at the head it hears its own input ports, as alone (#310). Pre: `effect` holds an instance. No allocation, no lock: the audio thread asks it too */
 static int chain_source(const effect_t *effect)
 {
     return effect->in_ports == 0u || (effect->instrument && effect->clap->note_inputs);
@@ -766,8 +766,9 @@ static void chain_stage(void *ctx, const float *const *inputs, float *const *out
     omx_cycle_gate_leave(&effect->gate);
 }
 
-/* an instrument of a chain that declares an audio input (chain_source), in the head's cycle: the library hands a source
- * no input, so its own input reads silence, as it does in a client of its own with nothing linked to it */
+/* an instrument of a chain after its head that declares an audio input (chain_source, a layer), in the head's cycle: the
+ * library hands a source no input, so its own input reads silence, as it does in a client of its own with nothing linked
+ * to it. The head is never one: its input ports are the chain's and it hears them (#310) */
 static void chain_stage_source(void *ctx, const float *const *inputs, float *const *outputs, uint32_t frames)
 {
     (void)inputs;
@@ -2381,10 +2382,15 @@ static int chain_insert(chain_t *chain, effect_t *effect, uint32_t position)
     uint32_t i;
     int ret;
 
+    // a source after the head is a layer, handed silence (chain_stage_source); the head is handed what reaches its own
+    // input ports, as in a client of its own: an instrument that uses its input (an LSP sampler with nothing loaded
+    // passes it) sounds the same at place=chain and at place=own (#310)
+    const int layer = effect != head && chain_source(effect);
+
     omx_clap_chain_member_init(&member);
-    member.process = chain_source(effect) && effect->in_ports ? chain_stage_source : chain_stage;
+    member.process = layer && effect->in_ports ? chain_stage_source : chain_stage;
     member.ctx = effect;
-    member.in_channels = chain_source(effect) ? 0u : effect->in_ports;
+    member.in_channels = layer || effect->in_ports == 0u ? 0u : effect->in_ports;
     member.out_channels = effect->out_ports;
     member.latency = effect->latency_published;
     if (position > count)

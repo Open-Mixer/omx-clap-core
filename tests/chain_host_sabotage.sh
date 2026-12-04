@@ -171,6 +171,10 @@ arm instrument-notes src/effects.c 's/(effect->midi_port || (t_chain_notes \&\& 
 arm instrument-silence src/effects.c '/^static void chain_stage_source/,/^}/s/chain_stage(ctx, g_silence_ports, outputs, frames);/chain_stage(ctx, inputs, outputs, frames);/' \
     'synth . synth-in .an instrument with an input. -> gain x 0.1: velocity 100' test-chain-instrument
 
+# the head of a chain hears its own input ports, as alone (#310): the head taken as a layer, handed silence
+arm instrument-head-input src/effects.c 's/const int layer = effect != head \&\& chain_source(effect);/const int layer = chain_source(effect);/' \
+    'synth-in heading a chain of one .place=chain.: the input heard before any note' test-chain-instrument
+
 arm one-node src/effects.c '/^static int chain_join/,/^}/s/^        jack_client_close(effect->jack_client);$/        (void)0;/' \
     'chain 7 10 11 12: one node'
 

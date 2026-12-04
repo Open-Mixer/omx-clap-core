@@ -4,6 +4,14 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- `patch_get` of a file or text property answers the value the plugin holds, not the host's last write
+  (plugin-hostd#396): omx-clap-host asks the plugin (a `patch:Get` naming the property, `omx_clap_lv2_patch_text_ask`)
+  and waits for its answer, up to 200 ms. The adapter reads Sfizz's answer at last: its `automate` output lists
+  `patch:Message` and `sfizz:OSCBlob` and was taken for a notify port and never read, and its answer is a `sfizz:Notify`
+  object, read now for a text property. Sfizz through plugin-hostd: right after `patch_set` the answer is the file it
+  still plays (its default instrument), 120 ms later the new file once loaded; after `state_load` the restored file, where
+  `resp 0` with no path came back before. `make test-properties` arm asked (a twin of the fixture that behaves as Sfizz),
+  and three sabotage arms in `make test-properties-sabotage`.
 - An LV2 instance's worker thread sleeps until a request is scheduled (plugin-hostd#377): it waited on its semaphore
   with a 1 ms timeout (workerPollUs) and woke about a thousand times a second to find its ring empty, 2.5 times per
   48 kHz / 128 block for each LV2 plugin with a worker (sfizz, Guitarix, NAM, AIDA-X). Every push posts the semaphore,

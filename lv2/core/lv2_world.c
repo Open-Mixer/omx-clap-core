@@ -677,16 +677,16 @@ static uint32_t rsz_max(const LilvNodes *rsz, uint32_t min)
  * time:Position it also takes is forged into it); any other, up to LV2_CORE_ATOM_IN_PORTS, is fed an empty sequence at
  * every block, which the LV2 atom rules let a host do with a port it sends nothing to (LSP's in_ui, eq10q's, a GUI's
  * control port). An input that is no sequence, or one more, is refused with LV2_CODE_ATOM_IN: never the MIDI refusal,
- * since it takes no MIDI. An output is the patch output when it supports patch:Message and nothing else, and the first
- * one; any other is a notify output, up to LV2_CORE_NOTIFY_PORTS, given a buffer and discarded; one more is refused with
- * the MIDI refusal. */
+ * since it takes no MIDI. An output is the patch output when it supports patch:Message, whatever else it lists, and the
+ * first one: Sfizz's `automate` lists patch:Message and sfizz:OSCBlob, and its answer to a patch:Get of its file is
+ * written there (plugin-hostd#396); the reader takes only objects with a patch:property and a patch:value. Any other is a
+ * notify output, up to LV2_CORE_NOTIFY_PORTS, given a buffer and discarded; one more is refused with the MIDI refusal. */
 static const char *atom_port(struct lv2_plugin *p, const LilvPlugin *pl, const LilvPort *port, int input, uint32_t index)
 {
     LilvNodes *sup = L.lilv_port_get_value(pl, port, g.node[N_SUPPORTS]);
     LilvNodes *type = L.lilv_port_get_value(pl, port, g.node[N_BUFFER_TYPE]);
     LilvNodes *rsz = L.lilv_port_get_value(pl, port, g.node[N_RSZ_MIN]);
     const int patch = sup && L.lilv_nodes_contains(sup, g.node[N_PATCH_MESSAGE]);
-    const int patch_only = patch && nodes_count(sup) == 1;
     const int sequence = !type || nodes_count(type) == 0 || L.lilv_nodes_contains(type, g.node[N_SEQUENCE]);
     const int one_size = !rsz || nodes_count(rsz) <= 1;
     const char *refused = input ? LV2_CODE_ATOM_IN : LV2_CODE_MIDI_IN;
@@ -704,7 +704,7 @@ static const char *atom_port(struct lv2_plugin *p, const LilvPlugin *pl, const L
         p->atom_in[p->n_atom_in++] = index;
         p->atom_in_min = rsz_max(rsz, p->atom_in_min);
     }
-    else if (!input && patch_only && sequence && p->patch_out < 0 && one_size)
+    else if (!input && patch && sequence && p->patch_out < 0 && one_size)
     {
         refused = NULL;
         p->patch_out = (int32_t)index;

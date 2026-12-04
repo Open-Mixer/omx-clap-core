@@ -128,10 +128,21 @@ bool omx_clap_lv2_patch_text_info(const clap_plugin_t *plugin, uint32_t index, o
  * active, the previous write still waits for its block). */
 int omx_clap_lv2_patch_text_set(const clap_plugin_t *plugin, const char *uri, const char *value, char why[OMX_CLAP_LV2_WHY_MAX]);
 
-/* [main-thread] The text property `uri` as the plugin last reported it (a patch:Set or patch:Put on its patch output),
- * else as the host last wrote it, else empty: its length without the NUL, and as much of it as `size` holds,
- * NUL-terminated, in `buf`. 0 and an empty `buf` for a property the plugin does not list. */
+/* [main-thread] The text property `uri` as the plugin last reported it (a patch:Set, a patch:Put, or its answer to a
+ * patch:Get, on its patch output), else as the host last wrote it, else empty: its length without the NUL, and as much of
+ * it as `size` holds, NUL-terminated, in `buf`. 0 and an empty `buf` for a property the plugin does not list. */
 uint32_t omx_clap_lv2_patch_text_get(const clap_plugin_t *plugin, const char *uri, char *buf, uint32_t size);
+
+/* [main-thread] Ask the plugin which value it holds for the text property `uri`: a patch:Get naming it at frame 0 of the
+ * next block that runs. A plugin answers with the value it holds, which may not be the host's last write yet (Sfizz names
+ * a file only once it has loaded it). True with `*reports` the plugin's report count before the ask; a report after it
+ * moves omx_clap_lv2_patch_text_reports, and omx_clap_lv2_patch_text_get then reads it. False for a property the plugin
+ * does not list or a plugin the adapter did not create. Nothing waits here (plugin-hostd#396). */
+bool omx_clap_lv2_patch_text_ask(const clap_plugin_t *plugin, const char *uri, uint32_t *reports);
+
+/* [main-thread] The count of the values the plugin reported for the text property `uri`: 0 while it never reported one,
+ * odd while a report is being copied, and 0 for a property it does not list. */
+uint32_t omx_clap_lv2_patch_text_reports(const clap_plugin_t *plugin, const char *uri);
 
 /* [main-thread] Why the resource hints the plugin's TTL states (omx-contract's RESOURCE_HINTS as omxres properties) were
  * refused, for a plugin this adapter created: "" when they were read or it states none, and the plugin then offers them

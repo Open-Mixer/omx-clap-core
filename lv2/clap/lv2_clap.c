@@ -2230,6 +2230,28 @@ int omx_clap_lv2_patch_text_set(const clap_plugin_t *plugin, const char *uri, co
     return 0;
 }
 
+bool omx_clap_lv2_patch_text_ask(const clap_plugin_t *plugin, const char *uri, uint32_t *reports)
+{
+    struct shim *s = shim_of_any(plugin);
+    const int32_t j = text_of_uri(s, uri);
+
+    if (j < 0 || !s->in)
+        return false;
+    if (reports)
+        *reports = lv2_instance_text_ask(s->in, (uint32_t)j);
+    else
+        (void)lv2_instance_text_ask(s->in, (uint32_t)j);
+    return true;
+}
+
+uint32_t omx_clap_lv2_patch_text_reports(const clap_plugin_t *plugin, const char *uri)
+{
+    const struct shim *s = shim_of_any(plugin);
+    const int32_t j = text_of_uri(s, uri);
+
+    return j < 0 || !s->in ? 0 : lv2_instance_text_reports(s->in, (uint32_t)j);
+}
+
 uint32_t omx_clap_lv2_patch_text_get(const clap_plugin_t *plugin, const char *uri, char *buf, uint32_t size)
 {
     const struct shim *s = shim_of_any(plugin);

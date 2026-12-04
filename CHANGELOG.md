@@ -4,6 +4,13 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- A state is portable with its folder (lv2-as-clap-adapter spec §6.5, owner 2026-12-04): `state_save <dir>` stores an
+  LV2 plugin's file under `<dir>` relative to it, and `state_load <dir>` resolves a relative path against the folder it
+  loads from, at the restore an activate brings later too. The folder moved whole restores the same files; any other
+  path stays absolute. `omx_clap_lv2_state_folder_set` names the folder. Sfizz through plugin-hostd stored
+  `file:///.../snap1/...tone.sfz` and, the folder moved, played -inf dBFS after the load. `make test-properties` arm
+  portable: the state names "samples/gain.txt", the moved folder plays at -12.00 dB and reads the file at its new place;
+  two sabotage arms (no folder map at the save, none at the restore) red.
 - An LV2 instance's worker thread sleeps until a request is scheduled (plugin-hostd#377): it waited on its semaphore
   with a 1 ms timeout (workerPollUs) and woke about a thousand times a second to find its ring empty, 2.5 times per
   48 kHz / 128 block for each LV2 plugin with a worker (sfizz, Guitarix, NAM, AIDA-X). Every push posts the semaphore,

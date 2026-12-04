@@ -17,7 +17,9 @@
 #     midi_in), the gain: one node, the note at twice the level, 0.11133; each synth alone (the other bypassed) 0.05567
 #   5 an instrument chain_expect adds at a chain's end joins after the gain, summed: 0.05567 + 0.5567 = 0.61237
 #   6 an instrument that declares an audio input (synth-in, as Pianoteq's LV2): a source by its "instrument" feature,
-#     handed silence: layered after the synth 0.11133, at the head of the gain 0.05567
+#     handed silence as a layer: after the synth 0.11133, at the head of the gain 0.05567
+#   7 what reaches an instrument's declared input at the head is heard, as in a client of its own (#310, an LSP sampler
+#     with nothing loaded passes its input): 0.75 own, 0.75 heading a chain of one, 0.075 heading the gain
 #
 # OMX_CLAP_HOST: the binary (default ./omx-clap-host); CHAIN_INSTRUMENT_PORT: the socket port (default 5571)
 
@@ -31,9 +33,10 @@ port=${CHAIN_INSTRUMENT_PORT:-5571}
 synth=$here/fake_synth.clap
 gain_clap=$here/fault-14.clap
 probe=$here/jack_synth_probe
+meter_source=$here/jack_meter_source
 
 if [ -z "${CHAIN_INSTRUMENT_INSIDE:-}" ]; then
-    for f in "$host" "$synth" "$gain_clap" "$probe"; do
+    for f in "$host" "$synth" "$gain_clap" "$probe" "$meter_source"; do
         [ -e "$f" ] || { echo "missing $f" >&2; exit 2; }
     done
     CHAIN_INSTRUMENT_INSIDE=1 OMX_CLAP_HOST=$host CHAIN_INSTRUMENT_PORT=$port \
@@ -175,6 +178,35 @@ expect "add clap:$gain_clap#org.openmixer.fault.14 24" "resp 24"
 expect "chain 11 23 24" "resp 0"
 graph_has "effect_23:in_1" && graph_has "effect_23:midi_in"; step $? "synth-in heads the chain: its input port and midi_in on the node"
 play "synth-in heading the gain" "effect_23:midi_in" 0.05567 "effect_23:out_1" "effect_23:out_2"
+
+# 7. what reaches an instrument's declared input is heard at the head as in a client of its own (#310): an LSP sampler
+# with no sample loaded passes its input, and read -12.0 dBFS at place=own and silence at place=chain. jack_meter_source
+# plays 0.5 + 0.25 = 0.75 into synth-in's one input, which it adds to both outputs; the probe's window before its note
+# reads it. Own: 0.75 RMS. Heading a chain of one, then heading the gain: 0.75 and 0.075, never 0
+# held <label> <want RMS> <outputs...>: the probe's window before its note, what reaches the outputs with no note played
+held() {
+    local label=$1 want=$2 line before
+    shift 2
+    line=$(run "$probe" "$midi_held" "$@" 2>"$runtime/probe.log")
+    [ "$(echo "$line" | awk '{print NF}')" = 5 ]; step $? "$label: the probe's line has its five figures: $line"
+    before=$(num "$line" 1)
+    near "$before" "$want" "$(awk -v w="$want" 'BEGIN { print w * 0.04 }')"
+    step $? "$label: the input heard before any note, $want RMS: $before, $(dbfs "$before") dBFS"
+}
+expect "add clap:$synth#org.omx-clap-host.test.synth-in 25" "resp 25"
+wait_has "effect_25:in_1"; step $? "synth-in has its input in a client of its own"
+"$meter_source" effect_25:in_1 effect_25:in_1 >"$runtime/source.log" 2>&1 &
+pids+=($!)
+for _ in $(seq 50); do grep -q playing "$runtime/source.log" && break; sleep 0.1; done
+grep -q playing "$runtime/source.log"; step $? "the source plays 0.5 + 0.25 into effect_25:in_1"
+midi_held=effect_25:midi_in
+held "synth-in in a client of its own (place=own)" 0.75 "effect_25:out_1" "effect_25:out_2"
+expect "chain 12 25" "resp 0"
+held "synth-in heading a chain of one (place=chain)" 0.75 "effect_25:out_1" "effect_25:out_2"
+expect "add clap:$gain_clap#org.openmixer.fault.14 26" "resp 26"
+expect "chain 12 25 26" "resp 0"
+graph_has "effect_25:in_1"; step $? "the chain's node keeps the head's input port"
+held "synth-in heading the gain" 0.075 "effect_25:out_1" "effect_25:out_2"
 
 if [ "$failures" -ne 0 ]; then
     echo "FAIL chain instrument: $failures step(s)"

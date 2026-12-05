@@ -248,6 +248,8 @@ struct lv2_instance
     // the folder the held state was loaded from (lv2_core_state_folder_set at the load), NULL for none: its relative
     // paths are resolved against it at every restore (state_features)
     char *state_folder;
+    // the folder the map below abstracts against while a state call runs (state_features): its handle is the instance
+    const char *map_folder;
     LV2_State_Map_Path folder_map;
     const LV2_Feature *folder_ptrs[LV2_FEATURE_SLOTS + 2];
     LV2_Feature folder_feature;
@@ -1399,31 +1401,128 @@ void lv2_core_state_folder_set(const char *dir)
         snprintf(g_state_folder, sizeof(g_state_folder), "%s", realpath(dir, real) ? real : dir);
 }
 
-/* a state's state:mapPath, its handle the folder: a path under it is stored relative (portable with the folder, owner
- * 2026-12-04), any other kept whole; a relative one read back is under it */
+/* 1 when the files `a` and `b` hold the same bytes, else 0 (either unreadable included) */
+static int files_same(const char *a, const char *b)
+{
+    FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+    int same = fa && fb;
+
+    while (same)
+    {
+        const int ca = getc(fa), cb = getc(fb);
+
+        if (ca != cb)
+            same = 0;
+        else if (ca == EOF)
+            break;
+    }
+    if (fa)
+        fclose(fa);
+    if (fb)
+        fclose(fb);
+    return same;
+}
+
+/* `from` copied whole to `to`, made new (never over a file): 0, or -1 with no file left at `to` */
+static int file_copy_new(const char *from, const char *to)
+{
+    char buf[8192];
+    FILE *in = fopen(from, "rb"), *out = NULL;
+    int fd, rc = in ? 0 : -1;
+    size_t n;
+
+    fd = rc == 0 ? open(to, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644) : -1;
+    if (fd < 0 || !(out = fdopen(fd, "wb")))
+        rc = -1;
+    while (rc == 0 && (n = fread(buf, 1, sizeof(buf), in)) > 0)
+        if (fwrite(buf, 1, n, out) != n)
+            rc = -1;
+    if (in && ferror(in))
+        rc = -1;
+    if (out && fclose(out) != 0)
+        rc = -1;
+    else if (!out && fd >= 0)
+        close(fd);
+    if (in)
+        fclose(in);
+    if (rc != 0 && fd >= 0)
+        unlink(to);
+    return rc;
+}
+
+/* A save's copy of a file the plugin made in the instance's own directory (lilv's copy_dir rule, which a state:mapPath of
+ * our own replaces): pre `real` is a real path; post the malloc'd path of a copy in the instance's copy directory holding
+ * the same bytes (an identical one reused, else a new one at the first free name, `name`, `name.2`, ...), the state then
+ * naming what the file held at the save; NULL for a file outside the instance's directory, or a copy that failed. */
+static char *scratch_copy(const struct lv2_instance *in, const char *real)
+{
+    char dir[PATH_MAX], *rel, *cpath, *dst = NULL;
+    unsigned v;
+
+    if (!in->dir || !in->saved_dir || !realpath(in->dir, dir))
+        return NULL;
+    rel = path_under(dir, real);
+    if (!rel || rel[0] == '/')
+    {
+        free(rel);
+        return NULL;
+    }
+    cpath = path_from(in->saved_dir, rel);
+    free(rel);
+    for (v = 1; cpath && !dst && v < 1000u; v++)
+    {
+        char cand[PATH_MAX];
+
+        if (snprintf(cand, sizeof(cand), v == 1 ? "%s" : "%s.%u", cpath, v) >= (int)sizeof(cand))
+            break;
+        if (access(cand, F_OK) == 0)
+        {
+            if (files_same(real, cand))
+                dst = strdup(cand);
+        }
+        else if (file_copy_new(real, cand) == 0)
+            dst = strdup(cand);
+        else
+            break;
+    }
+    free(cpath);
+    assert(!dst || files_same(real, dst));
+    return dst;
+}
+
+/* a state's state:mapPath, its handle the instance (its map_folder the folder): a file the plugin made in its own
+ * directory is copied out first, as lilv's map does; then a path under the folder is stored relative (portable with the
+ * folder, owner 2026-12-04), any other kept whole */
 static char *folder_abstract_path(LV2_State_Map_Path_Handle h, const char *absolute)
 {
+    const struct lv2_instance *in = h;
     char real[PATH_MAX];
-    char *out = path_under(h, absolute);
+    const int resolved = absolute && realpath(absolute, real) != NULL;
+    char *copy = resolved ? scratch_copy(in, real) : NULL;
+    char *out = path_under(in->map_folder, copy ? copy : absolute);
 
     // the plugin's own path may name the folder through a link the folder's real path does not
-    if (out && out[0] == '/' && realpath(absolute, real))
+    if (!copy && out && out[0] == '/' && resolved)
     {
-        char *again = path_under(h, real);
+        char *again = path_under(in->map_folder, real);
 
         if (again && again[0] != '/')
         {
             free(out);
-            return again;
+            out = again;
         }
-        free(again);
+        else
+            free(again);
     }
+    free(copy);
     return out;
 }
 
 static char *folder_absolute_path(LV2_State_Map_Path_Handle h, const char *abstract)
 {
-    return path_from(h, abstract);
+    const struct lv2_instance *in = h;
+
+    return path_from(in->map_folder, abstract);
 }
 
 /* the features a state call is handed: the instance's state features, and with a folder a state:mapPath of that folder
@@ -1434,7 +1533,8 @@ static const LV2_Feature *const *state_features(struct lv2_instance *in, const c
 
     if (!folder || !folder[0])
         return in->state_ptrs;
-    in->folder_map.handle = (LV2_State_Map_Path_Handle)folder;
+    in->map_folder = folder;
+    in->folder_map.handle = (LV2_State_Map_Path_Handle)in;
     in->folder_map.abstract_path = folder_abstract_path;
     in->folder_map.absolute_path = folder_absolute_path;
     in->folder_feature.URI = LV2_STATE__mapPath;

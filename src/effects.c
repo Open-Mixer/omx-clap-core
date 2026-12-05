@@ -3789,6 +3789,10 @@ static int patch_is_text(const clap_plugin_t *plugin, const char *uri)
 /* how long a patch_set of a text waits for the block that takes the previous write: 1 ms steps */
 #define PATCH_BUSY_WAIT_MS 200
 
+/* how long a patch_get of a text waits for the plugin's answer to its patch:Get: 1 ms steps. A running instance answers
+ * in its next block, a few ms at any rate and quantum; the wait ends at the answer */
+#define PATCH_GET_WAIT_MS 200
+
 int effects_patch_set(int effect_id, const char *uri, const char *value)
 {
     const struct timespec ms = { 0, 1000000L };
@@ -3829,7 +3833,10 @@ int effects_patch_set(int effect_id, const char *uri, const char *value)
 
 int effects_patch_get(int effect_id, const char *uri, char *buf, size_t size)
 {
+    const struct timespec ms = { 0, 1000000L };
     const clap_plugin_t *plugin;
+    uint32_t before = 0;
+    unsigned waited;
     clap_id id;
     double v;
     int ret;
@@ -3854,7 +3861,19 @@ int effects_patch_get(int effect_id, const char *uri, char *buf, size_t size)
         snprintf(g_patch_why, sizeof(g_patch_why), "%s", OMX_HOSTING_PATCH_NOT_WRITABLE);
         return ERR_HOST_INVALID_PARAM_SYMBOL;
     }
-    // what the plugin last reported, else what the host last wrote
+    // the value the plugin holds, not the host's last write (plugin-hostd#396): asked of the plugin, which answers in
+    // its next block, and waited for while the instance runs its blocks. Sfizz names a file only once it has loaded it,
+    // and after a state load names the file the state restored. A plugin that does not answer within the wait is read
+    // as it last reported, else as the host last wrote
+    if (__atomic_load_n(&g_effects[effect_id].clap->active, __ATOMIC_ACQUIRE) && omx_clap_lv2_patch_text_ask(plugin, uri, &before))
+        for (waited = 0; waited < PATCH_GET_WAIT_MS; waited++)
+        {
+            const uint32_t now = omx_clap_lv2_patch_text_reports(plugin, uri);
+
+            if (now != before && !(now & 1u))
+                break;
+            nanosleep(&ms, NULL);
+        }
     omx_clap_lv2_patch_text_get(plugin, uri, buf, (uint32_t)size);
     return SUCCESS;
 }

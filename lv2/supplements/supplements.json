@@ -1,0 +1,126 @@
+{
+  "comment": [
+    "The LV2 data the adapter and every lilv host read beside a plugin's own TTL: what a plugin does but does not say.",
+    "tools/lv2-supplements.py renders it as the data bundle omx-lv2-supplements.lv2 (installed on the LV2 path, LV2DIR);",
+    "a host that loads all bundles (jalv, Zynthian's engines) reads it with the plugin, and omx-clap-host loads it as one",
+    "of the plugin's data bundles at its add (lv2_locate_data). Each family names the plugins, the release it was read on",
+    "and each plugin's properties: an lv2:Parameter the plugin lists as patch:writable (and patch:readable when `readable`,",
+    "only for a plugin that answers a patch:Get), of range atom:Path (`range` \"String\": atom:String), one per value of",
+    "its sets; `id` and `label` are templates, {s} counting from 0 and {n} from 1. A family's `property` is the URI",
+    "template of each property ({uri} the plugin's, {id} the property's), its `file_types` a path's mod:fileTypes."
+  ],
+  "bundle": "omx-lv2-supplements.lv2",
+  "families": [
+    {
+      "name": "LSP Sampler x1 and Multi-Sampler",
+      "why": "lsp-plugins' TTL generator lists a path port as patch:writable only at the top of a plugin's ports; a sampler's sample files sit in its port sets (a sample selector, and an instrument selector in the Multi-Sampler), so its TTL lists none, yet the plugin takes each as a patch:Set of an atom:Path and keeps it in its state (plugin-hostd#417)",
+      "read_on": "lsp-plugins 1.2.26 (lsp-plugin-fw lv2ttl_gen.cpp, the sampler's meta sampler.cpp: PATH(\"sf\") in the port set \"ssel\" of 8 samples, nested in \"inst\" of 12, 24 or 48 instruments)",
+      "property": "{uri}/ports#{id}",
+      "file_types": "wav,flac,ogg,aiff",
+      "plugins": [
+        {
+          "uri": "http://lsp-plug.in/plugins/lv2/sampler_mono",
+          "properties": [
+            {
+              "id": "sf_{s}",
+              "label": "Sample file {n}",
+              "sets": [
+                8
+              ]
+            }
+          ]
+        },
+        {
+          "uri": "http://lsp-plug.in/plugins/lv2/sampler_stereo",
+          "properties": [
+            {
+              "id": "sf_{s}",
+              "label": "Sample file {n}",
+              "sets": [
+                8
+              ]
+            }
+          ]
+        },
+        {
+          "uri": "http://lsp-plug.in/plugins/lv2/multisampler_x12",
+          "properties": [
+            {
+              "id": "sf_{s}_{s}",
+              "label": "Instrument {n} sample file {n}",
+              "sets": [
+                12,
+                8
+              ]
+            }
+          ]
+        },
+        {
+          "uri": "http://lsp-plug.in/plugins/lv2/multisampler_x12_do",
+          "properties": [
+            {
+              "id": "sf_{s}_{s}",
+              "label": "Instrument {n} sample file {n}",
+              "sets": [
+                12,
+                8
+              ]
+            }
+          ]
+        },
+        {
+          "uri": "http://lsp-plug.in/plugins/lv2/multisampler_x24",
+          "properties": [
+            {
+              "id": "sf_{s}_{s}",
+              "label": "Instrument {n} sample file {n}",
+              "sets": [
+                24,
+                8
+              ]
+            }
+          ]
+        },
+        {
+          "uri": "http://lsp-plug.in/plugins/lv2/multisampler_x24_do",
+          "properties": [
+            {
+              "id": "sf_{s}_{s}",
+              "label": "Instrument {n} sample file {n}",
+              "sets": [
+                24,
+                8
+              ]
+            }
+          ]
+        },
+        {
+          "uri": "http://lsp-plug.in/plugins/lv2/multisampler_x48",
+          "properties": [
+            {
+              "id": "sf_{s}_{s}",
+              "label": "Instrument {n} sample file {n}",
+              "sets": [
+                48,
+                8
+              ]
+            }
+          ]
+        },
+        {
+          "uri": "http://lsp-plug.in/plugins/lv2/multisampler_x48_do",
+          "properties": [
+            {
+              "id": "sf_{s}_{s}",
+              "label": "Instrument {n} sample file {n}",
+              "sets": [
+                48,
+                8
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

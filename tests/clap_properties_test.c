@@ -13,6 +13,10 @@
  *   portable a state saved into a folder that holds the file names it relative to that folder; the folder moved whole,
  *            a fresh instance loaded from the new place plays at -12.00 dB and reads the file at its new place
  *            (lv2-as-clap-adapter spec §6.5, owner 2026-12-04)
+ *   asked    the #asked twin, Sfizz's way (plugin-hostd#396): it echoes no set, holds a path only once it read the file,
+ *            and answers a patch:Get with an object of its own type on an output that lists more than patch:Message.
+ *            Its value is what the plugin answers: "" right after the set while the file is unread (never the host's
+ *            write), the path once the level moved, and the path a restored state holds in a fresh instance
  *
  * Usage: clap_properties_test <build/lv2 directory>
  */
@@ -30,6 +34,8 @@
 #define BLOCK 64u
 #define RATE 48000.0
 #define FIXTURE_URI "urn:openmixer:test:property-fixture"
+#define ASKED_URI FIXTURE_URI "#asked"
+#define GAINFILE_URI FIXTURE_URI "#gainfile"
 #define WAIT_BLOCKS 4000u
 
 static int g_failures;
@@ -119,12 +125,12 @@ static int find(struct omx_clap_instance *in, const char *symbol, omx_clap_prope
 
 /* opened, its state loaded when one is given (the adapter applies a held state at its plugin's activate, as a fresh
  * instance's restore), then activated and its cycles started */
-static struct omx_clap_instance *open_one(const clap_plugin_entry_t *entry, const void *state, size_t len)
+static struct omx_clap_instance *open_uri(const clap_plugin_entry_t *entry, const char *uri, const void *state, size_t len)
 {
     char why[OMX_CLAP_WHY_MAX] = "";
     struct omx_clap_instance *in = NULL;
 
-    CHECK(omx_clap_host_open_entry(entry, FIXTURE_URI, &in, why) == 0 && in, "%s opens through the adapter (%s)", FIXTURE_URI, why);
+    CHECK(omx_clap_host_open_entry(entry, uri, &in, why) == 0 && in, "%s opens through the adapter (%s)", uri, why);
     if (!in)
         return NULL;
     if (state)
@@ -136,6 +142,33 @@ static struct omx_clap_instance *open_one(const clap_plugin_entry_t *entry, cons
     CHECK(omx_clap_host_activate(in, RATE, BLOCK, why) == 0, "it activates (%s)", why);
     omx_clap_host_publish(in, pthread_self());
     return in;
+}
+
+static struct omx_clap_instance *open_one(const clap_plugin_entry_t *entry, const void *state, size_t len)
+{
+    return open_uri(entry, FIXTURE_URI, state, len);
+}
+
+/* the asked twin's gainfile as the plugin holds it: asked (a patch:Get naming it), blocks run until its report count
+ * moved (or WAIT_BLOCKS), then read; 1 when it reads `want` */
+static int asked_reads(struct omx_clap_instance *in, const char *want, char *got, uint32_t size)
+{
+    uint32_t before = 0, n;
+
+    got[0] = '\0';
+    if (!omx_clap_lv2_patch_text_ask(in->plugin, GAINFILE_URI, &before))
+        return 0;
+    for (n = 0; n < WAIT_BLOCKS; n++)
+    {
+        const uint32_t now = omx_clap_lv2_patch_text_reports(in->plugin, GAINFILE_URI);
+
+        if (now != before && !(now & 1u))
+            break;
+        usleep(250);
+        (void)block(in);
+    }
+    omx_clap_lv2_patch_text_get(in->plugin, GAINFILE_URI, got, size);
+    return strcmp(got, want) == 0;
 }
 
 int main(int argc, char **argv)
@@ -269,6 +302,37 @@ int main(int argc, char **argv)
         CHECK(fabs(20.0 * log10((double)restored / 0.5) + 12.0) < 0.01, "portable: the moved state plays at -12.00 dB (%.3f)",
               20.0 * log10((double)restored / 0.5));
         CHECK(find(b, "gainfile", &path) && reads_back(b, path.id, moved), "portable: and reads the file at its new place");
+        omx_clap_host_unpublish(b, 10, 1000000);
+        omx_clap_host_close(b);
+    }
+
+    /* asked: the value is the plugin's, asked of it, never the host's last write */
+    if (!(a = open_uri(entry, ASKED_URI, NULL, 0)))
+        return 1;
+    unset = level_steady(a);
+    CHECK(omx_clap_lv2_patch_text_reports(a->plugin, GAINFILE_URI) > 0,
+          "asked: the plugin answered the activate's patch:Get on an output that lists more than patch:Message (%u reports)",
+          omx_clap_lv2_patch_text_reports(a->plugin, GAINFILE_URI));
+    CHECK(omx_clap_lv2_patch_text_set(a->plugin, GAINFILE_URI, file, lv2_why) == 0, "asked: the path is set (%s)", lv2_why);
+    {
+        char got[PATH_MAX];
+
+        omx_clap_lv2_patch_text_get(a->plugin, GAINFILE_URI, got, sizeof(got));
+        CHECK(strcmp(got, file) != 0, "asked: before the plugin read the file its value is not the host's write (\"%s\")", got);
+        (void)level_after(a, unset, 1e-6f);
+        set = level_steady(a);
+        CHECK(fabs(20.0 * log10((double)set / (double)unset) + 12.0) < 0.01, "asked: the file read, -12.00 dB (%.3f)",
+              20.0 * log10((double)set / (double)unset));
+        CHECK(asked_reads(a, file, got, sizeof(got)), "asked: once read, the plugin answers the path (\"%s\")", got);
+        CHECK(omx_clap_host_state_save(a, state, sizeof(state), &state_len) == 0 && state_len > 0, "asked: the state saves");
+        omx_clap_host_unpublish(a, 10, 1000000);
+        omx_clap_host_close(a);
+        if (!(b = open_uri(entry, ASKED_URI, state, state_len)))
+            return 1;
+        restored = level_steady(b);
+        CHECK(fabs(20.0 * log10((double)restored / 0.5) + 12.0) < 0.01, "asked: the fresh instance plays at -12.00 dB (%.3f)",
+              20.0 * log10((double)restored / 0.5));
+        CHECK(asked_reads(b, file, got, sizeof(got)), "asked: and answers the path its restored state holds (\"%s\")", got);
         omx_clap_host_unpublish(b, 10, 1000000);
         omx_clap_host_close(b);
     }

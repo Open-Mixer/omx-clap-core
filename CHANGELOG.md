@@ -12,6 +12,11 @@ Lines for the next release; the release moves them into debian/changelog and the
   still plays (its default instrument), 120 ms later the new file once loaded; after `state_load` the restored file, where
   `resp 0` with no path came back before. `make test-properties` arm asked (a twin of the fixture that behaves as Sfizz),
   and three sabotage arms in `make test-properties-sabotage`.
+- An instrument heading a chain hears what reaches its declared audio input, as it does in a client of its own (#310):
+  the LSP Sampler and Multi-Sampler family read -12.0 dBFS at place=own and silence at place=chain on the Zynthian Pi,
+  their input handed silence since #300. Only an instrument after the head (a layer) is handed silence now.
+  `make test-chain-instrument` arm 7: synth-in fed 0.75 reads 0.750000 RMS own, 0.000000 heading a chain before,
+  0.750000 after; heading the gain 0.075000; sabotage arm instrument-head-input red.
 - An LV2 instance's worker thread sleeps until a request is scheduled (plugin-hostd#377): it waited on its semaphore
   with a 1 ms timeout (workerPollUs) and woke about a thousand times a second to find its ring empty, 2.5 times per
   48 kHz / 128 block for each LV2 plugin with a worker (sfizz, Guitarix, NAM, AIDA-X). Every push posts the semaphore,

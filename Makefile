@@ -142,7 +142,7 @@ LDFLAGS += -Wl,--no-undefined
 # source and object files
 SRC = src/main.c src/effects.c src/lv2_locate.c src/preset_file.c src/window.c
 OBJ = $(SRC:.c=.o)
-CORE_SRC = src/clap_host.c src/idle_hold.c src/clap_chain.c src/thread_pool.c
+CORE_SRC = src/clap_host.c src/idle_hold.c src/clap_chain.c src/thread_pool.c src/control_wake.c
 CORE_OBJ = $(CORE_SRC:.c=.o) src/abi_guard.o
 
 # the scanner shares the plugin loading with the host through the core, and the LV2 adapter's world for --fields lv2:,
@@ -595,6 +595,7 @@ TEST_PLAIN = test-ci-runs-test-list \
     test-bench-jalv-cwd
 # the sabotage arms that rebuild copies of the sources: CI runs them on a push to main and a tag, not on a pull request
 TEST_MAIN_ONLY = test-layouts-sabotage \
+    test-rt-gate-wake-sabotage \
     test-cycle-gate-sabotage \
     test-effects-meter-sabotage \
     test-window-sabotage \
@@ -602,7 +603,7 @@ TEST_MAIN_ONLY = test-layouts-sabotage \
     test-jack-params-ready-sabotage \
     test-transport-sabotage
 # the target starts a user, net, pid and mount namespace of its own: CI probes that the runner allows one first
-TEST_NS = test-socket
+TEST_NS = test-socket test-control-wake test-control-wake-sabotage
 # run on a desk, in no CI step: the targets of tests/desk_only.tsv, each with the narrowest piece of it a CI step runs
 # and why the rest cannot run in CI (each loads omx-delay, a plugin of omx-plugins, which this repository's CI does not
 # install: tests/no-upward-deps-check.sh). tests/ci_runs_test_list.py holds every other test-* and check-* target, and
@@ -1296,6 +1297,11 @@ test-rt-gate-control:
 test-rt-gate-sabotage:
 	./tests/rt_gate/sabotage.sh $(OMX_RT_GATE) $(CC)
 
+# the control loop's wake judged as what it is: its sem_post made an eventfd write in a copy, which the gate reads red
+.PHONY: test-rt-gate-wake-sabotage
+test-rt-gate-wake-sabotage:
+	./tests/rt_gate/wake_sabotage.sh
+
 test-rt-gate: test-rt-gate-control
 	rm -rf build/rt-gate/join && mkdir -p build/rt-gate
 	$(OMX_RT_GATE) --write-graphs build/rt-gate/join -- $(CC) $(RT_GATE_FLAGS) $(RT_GATE_JOINED)
@@ -1520,6 +1526,20 @@ tests/jack_notes_out_probe: tests/jack_notes_out_probe.c
 
 tests/jack_synth_probe: tests/jack_synth_probe.c
 	$(CC) $(shell $(PKG_CONFIG) --cflags jack) $(CFLAGS) -Werror -o $@ $< $(shell $(PKG_CONFIG) --libs jack) -lm
+
+# the control thread woken by work, never by a clock (docs/control-loop.md, plugin-hostd#377), in the same kind of
+# namespace: 0 wake-ups idle over 10 s, the monitored output's deadline only while it is monitored, and a parameter event
+# of the audio thread on the feedback socket within the old tick's 20 ms
+.PHONY: test-control-wake
+test-control-wake: $(PROG) tests/fake.clap tests/fake_compressor.clap tests/fake_mover.clap
+	./tests/control_wake_e2e.sh
+
+# its sabotage: the audio thread's wake, a monitored output's deadline, the wake itself, the wake's take, each broken in
+# a copy of the tree (build/sabotage-control-wake-*) and caught by the step that names it; a copy with nothing broken
+# stays green
+.PHONY: test-control-wake-sabotage
+test-control-wake-sabotage: $(PROG) tests/fake.clap tests/fake_compressor.clap tests/fake_mover.clap
+	./tests/control_wake_sabotage.sh
 
 # the meters over jack in the same kind of namespace: monitor_output on each derived symbol and the output_set lines the
 # feedback socket carries, a constant input fed by jack_meter_source

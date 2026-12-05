@@ -27,7 +27,7 @@
 * writes `xruns <count>` on its feedback port, the count since its start, when it changes and at most once a second.
 * The daemon attributes a window's xruns to the members of the worker (plugin-hostd's grouping planner).
 *
-* JACK's xrun callback runs on a thread of its own and only counts. The control thread's idle tick asks whether a line
+* JACK's xrun callback runs on a thread of its own, counts and wakes the control thread. Its tick asks whether a line
 * is due and writes it: the callback never touches a socket. The first line is written for the first xrun, not at
 * start: a worker that has had none writes none, as an older worker writes none, and the daemon reads both as no xruns.
 *
@@ -81,6 +81,19 @@ static inline int xrun_report_due(xrun_report_t *report, uint64_t now_ms, uint64
     report->has_written = 1;
     *count = seen;
     return 1;
+}
+
+/* the milliseconds until xrun_report_due writes a line: -1 while the count is the one the last line said, 0 when one is
+ * due now, else what the one-a-second limit still holds it back. The control thread's deadline (docs/control-loop.md) */
+static inline int64_t xrun_report_wait_ms(xrun_report_t *report, uint64_t now_ms)
+{
+    uint64_t seen = (uint64_t)atomic_load_explicit(&report->count, memory_order_relaxed);
+
+    if (seen == report->written)
+        return -1;
+    if (!report->has_written || now_ms - report->written_at_ms >= XRUN_REPORT_MIN_INTERVAL_MS)
+        return 0;
+    return (int64_t)(XRUN_REPORT_MIN_INTERVAL_MS - (now_ms - report->written_at_ms));
 }
 
 #endif /* XRUN_REPORT_H */

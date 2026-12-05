@@ -125,6 +125,7 @@ static struct window *window_of_host(const clap_host_t *host)
 static void request(struct window *w, uint32_t bits)
 {
     atomic_fetch_or_explicit(&w->requests, bits, memory_order_release);
+    omx_clap_host_wake();       // the plugin's gui request, from any thread: the tick serves it (window_idle)
 }
 
 static void host_resize_hints_changed(const clap_host_t *host)
@@ -748,6 +749,11 @@ void window_close(struct omx_clap_instance *in)
 
     if (w && w->created)
         window_drop(w, 1);
+}
+
+int window_open(void)
+{
+    return x_connected() || g_wl_open;
 }
 
 void window_idle(void)

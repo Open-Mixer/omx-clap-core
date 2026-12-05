@@ -68,7 +68,7 @@ The worker's xruns
 The host is the JACK client, so it is the one that hears an xrun. It counts
 them in the callback it registers with `jack_set_xrun_callback` on its own
 client, before that client is active, and writes on the feedback socket, from
-the idle tick and never from JACK's thread:
+the control thread, which the callback wakes for it, and never from JACK's thread:
 
     xruns <count>
 
@@ -92,7 +92,7 @@ loads a preset of its own or follows a learned MIDI control: it says so with
 a `CLAP_EVENT_PARAM_VALUE` among its output events, and brackets its user's
 hold of a control with `CLAP_EVENT_PARAM_GESTURE_BEGIN` and `_END`. The
 feedback socket carries them, in the order the plugin pushed them, at the
-idle rate (every 20 ms), never from the audio thread:
+moment the control thread takes them (the push wakes it), never from the audio thread:
 
     param_gesture <N> <param> begin
     param_set <N> <param> <value>
@@ -101,7 +101,7 @@ idle rate (every 20 ms), never from the audio thread:
 `param_set` is mod-host's feedback line, the value as `%f`; `param_gesture`
 is the shape plugin-hostd's vocabulary uses. `<param>` is what `param_set` takes: the CLAP id, or an LV2
 control port's symbol. Only a parameter `param_set` takes is reported; a
-read-only one is an output, `monitor_output`'s. Of the values one idle tick
+read-only one is an output, `monitor_output`'s. Of the values one tick
 finds for a parameter, the last goes out, before a gesture on it. The plugin
 pushes into a ring of `OMX_CLAP_PARAM_OUT_DEPTH` (256) events between two
 ticks, on the audio thread with no allocation, lock or call out; past it an

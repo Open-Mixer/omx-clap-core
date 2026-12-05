@@ -240,3 +240,14 @@ OMX_CLAP_CORE_0.38
   global:
     omx_clap_host_param_by_symbol;
 } OMX_CLAP_CORE_0.36;
+
+/* added in 0.39.0: the control loop's wake and deadline, woken by work, never by a clock (plugin-hostd#377) */
+OMX_CLAP_CORE_0.39
+{
+  global:
+    omx_clap_host_next_due_ms;
+    omx_clap_host_wake;
+    omx_clap_host_wake_fd;
+    omx_clap_host_wake_posts;
+    omx_clap_host_wake_take;
+} OMX_CLAP_CORE_0.38;

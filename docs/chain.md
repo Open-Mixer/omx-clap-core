@@ -264,10 +264,11 @@ library's chain at least stereo and as wide as the head's main ports. The member
 takes stereo members, a stereo head a mono one, and every width change between them is matched (Widths). A member of
 no main input is an instrument (#300, Sources), and so is a plugin that declares the CLAP feature `instrument` and has a
 note input, whatever audio input it also declares: Pianoteq's LV2 has one and plays nothing from it, and an LV2 plugin's
-`lv2:InstrumentPlugin` class is that feature. The library is handed such a member as a source (no input), and the
-host hands its declared input silence, as Zynthian links no audio into a synth. At the head the chain's node is its
-client, with its note input and its outputs (and an input port that is not heard); after the head it is a layer, its
-output summed with what reaches it. Every instrument of
+`lv2:InstrumentPlugin` class is that feature. After the head the library is handed such a member as a source (no
+input) and the host hands its declared input silence, as Zynthian links no audio into a synth: it is a layer, its output
+summed with what reaches it. At the head the chain's node is its client, with its note input, its outputs and its input
+ports, and it hears what is linked to those ports as it does in a client of its own (#310): an LSP sampler with nothing
+loaded passes its input, and a placement never changes what a plugin hears. Every instrument of
 the chain hears the chain's notes, its head's `midi_in`, as Zynthian feeds a chain's MIDI to each of its synths; an
 instrument also hears its own note verbs. A refusal names its reason on stderr: `chain <n>: effect_<m> (<i> in, <o>
 out) has no main output`, or `is wider than effect_<h>'s walk (<w>)`, the same for an add `chain_expect` names.

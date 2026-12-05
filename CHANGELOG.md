@@ -13,6 +13,21 @@ Lines for the next release; the release moves them into debian/changelog and the
   x1 Stereo's `sf_0`: `resp -103 hosting.patch.not-writable` and silence before; `resp 0`, the note at -15.7 dBFS and
   the same after a restart (correlation 1.0000), own and chain. `make test-supplements`: the property fixture with no
   property in its TTL presents none (red), with its rendered supplement both, -12.00 dB through its file.
+- A state is portable with its folder (lv2-as-clap-adapter spec §6.5, owner 2026-12-04): `state_save <dir>` stores an
+  LV2 plugin's file under `<dir>` relative to it, and `state_load <dir>` resolves a relative path against the folder it
+  loads from, at the restore an activate brings later too. The folder moved whole restores the same files; any other
+  path stays absolute. `omx_clap_lv2_state_folder_set` names the folder. Sfizz through plugin-hostd stored
+  `file:///.../snap1/...tone.sfz` and, the folder moved, played -inf dBFS after the load. `make test-properties` arm
+  portable: the state names "samples/gain.txt", the moved folder plays at -12.00 dB and reads the file at its new place;
+  two sabotage arms (no folder map at the save, none at the restore) red.
+- `patch_get` of a file or text property answers the value the plugin holds, not the host's last write
+  (plugin-hostd#396): omx-clap-host asks the plugin (a `patch:Get` naming the property, `omx_clap_lv2_patch_text_ask`)
+  and waits for its answer, up to 200 ms. The adapter reads Sfizz's answer at last: its `automate` output lists
+  `patch:Message` and `sfizz:OSCBlob` and was taken for a notify port and never read, and its answer is a `sfizz:Notify`
+  object, read now for a text property. Sfizz through plugin-hostd: right after `patch_set` the answer is the file it
+  still plays (its default instrument), 120 ms later the new file once loaded; after `state_load` the restored file, where
+  `resp 0` with no path came back before. `make test-properties` arm asked (a twin of the fixture that behaves as Sfizz),
+  and three sabotage arms in `make test-properties-sabotage`.
 - An instrument heading a chain hears what reaches its declared audio input, as it does in a client of its own (#310):
   the LSP Sampler and Multi-Sampler family read -12.0 dBFS at place=own and silence at place=chain on the Zynthian Pi,
   their input handed silence since #300. Only an instrument after the head (a layer) is handed silence now.

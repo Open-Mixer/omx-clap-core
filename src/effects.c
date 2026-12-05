@@ -3789,6 +3789,10 @@ static int patch_is_text(const clap_plugin_t *plugin, const char *uri)
 /* how long a patch_set of a text waits for the block that takes the previous write: 1 ms steps */
 #define PATCH_BUSY_WAIT_MS 200
 
+/* how long a patch_get of a text waits for the plugin's answer to its patch:Get: 1 ms steps. A running instance answers
+ * in its next block, a few ms at any rate and quantum; the wait ends at the answer */
+#define PATCH_GET_WAIT_MS 200
+
 int effects_patch_set(int effect_id, const char *uri, const char *value)
 {
     const struct timespec ms = { 0, 1000000L };
@@ -3829,7 +3833,10 @@ int effects_patch_set(int effect_id, const char *uri, const char *value)
 
 int effects_patch_get(int effect_id, const char *uri, char *buf, size_t size)
 {
+    const struct timespec ms = { 0, 1000000L };
     const clap_plugin_t *plugin;
+    uint32_t before = 0;
+    unsigned waited;
     clap_id id;
     double v;
     int ret;
@@ -3854,7 +3861,19 @@ int effects_patch_get(int effect_id, const char *uri, char *buf, size_t size)
         snprintf(g_patch_why, sizeof(g_patch_why), "%s", OMX_HOSTING_PATCH_NOT_WRITABLE);
         return ERR_HOST_INVALID_PARAM_SYMBOL;
     }
-    // what the plugin last reported, else what the host last wrote
+    // the value the plugin holds, not the host's last write (plugin-hostd#396): asked of the plugin, which answers in
+    // its next block, and waited for while the instance runs its blocks. Sfizz names a file only once it has loaded it,
+    // and after a state load names the file the state restored. A plugin that does not answer within the wait is read
+    // as it last reported, else as the host last wrote
+    if (__atomic_load_n(&g_effects[effect_id].clap->active, __ATOMIC_ACQUIRE) && omx_clap_lv2_patch_text_ask(plugin, uri, &before))
+        for (waited = 0; waited < PATCH_GET_WAIT_MS; waited++)
+        {
+            const uint32_t now = omx_clap_lv2_patch_text_reports(plugin, uri);
+
+            if (now != before && !(now & 1u))
+                break;
+            nanosleep(&ms, NULL);
+        }
     omx_clap_lv2_patch_text_get(plugin, uri, buf, (uint32_t)size);
     return SUCCESS;
 }
@@ -4787,6 +4806,8 @@ int effects_state_save(const char *dir)
     if (access(dir, F_OK) != 0 && mkdir(dir, 0755) != 0)
         return ERR_HOST_CANT_LOAD_STATE;
 
+    // an LV2 plugin's file under the folder is stored relative to it: the folder moved whole keeps its files
+    omx_clap_lv2_state_folder_set(dir);
     LIVE_EACH_INSTANCE(i)
     {
         if ((unsigned)i >= OMX_HOSTED_STAGE_MAX_PLUGIN_INSTANCES)
@@ -4798,6 +4819,7 @@ int effects_state_save(const char *dir)
         else if (ret != SUCCESS)
             error = ret;
     }
+    omx_clap_lv2_state_folder_set(NULL);
     return error;
 }
 
@@ -4806,6 +4828,8 @@ int effects_state_load(const char *dir)
     char filename[PATH_MAX];
     int i, ret, error = SUCCESS;
 
+    // an LV2 plugin's relative path resolves against the folder it is loaded from, now and at a later restore
+    omx_clap_lv2_state_folder_set(dir);
     LIVE_EACH_INSTANCE(i)
     {
         if ((unsigned)i >= OMX_HOSTED_STAGE_MAX_PLUGIN_INSTANCES)
@@ -4821,6 +4845,7 @@ int effects_state_load(const char *dir)
             error = ret;
         }
     }
+    omx_clap_lv2_state_folder_set(NULL);
     return error;
 }
 

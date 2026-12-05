@@ -682,6 +682,12 @@ void lv2_instance_worker_quiesce(struct lv2_instance *in);
 /* Whether the instance runs a worker thread now. */
 int lv2_instance_has_worker(const struct lv2_instance *in);
 
+/* [main] The folder the next state saves write into and the next state loads read from, as the host names it (omx-clap-host's
+ * state_save <dir> and state_load <dir>); NULL or "" for none. A save abstracts a path under it relative to it, any other
+ * stays absolute; a load holds it with the state, and every restore of that state resolves a relative path against it,
+ * so a folder moved whole restores the same files (lv2-as-clap-adapter spec §6.5). With none, lilv's own map is used. */
+void lv2_core_state_folder_set(const char *dir);
+
 /* [main] The instance's state as LV2 Turtle, lilv's own format, malloc'd for the caller to free. NULL before the first
  * activate (there is no handle to read), or when lilv refuses. */
 char *lv2_instance_state_save(struct lv2_instance *in);

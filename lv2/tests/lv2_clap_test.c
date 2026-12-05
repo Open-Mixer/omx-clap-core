@@ -515,6 +515,32 @@ static void t_entry(void)
     fa = a ? a->get_factory(CLAP_PLUGIN_FACTORY_ID) : NULL;
     CHECK(fa && fa->get_plugin_count(fa) == (uint32_t)n_fixture, "after the last release the bundle is loaded afresh for the next entry");
     omx_clap_lv2_entry_release(a);
+
+    // the class its data gives a plugin is its feature (#300): an lv2:InstrumentPlugin is "instrument", which a chain
+    // takes as a source, and every other plugin "audio-effect"
+    {
+        const clap_plugin_entry_t *m = omx_clap_lv2_entry(g_midi, why);
+        const clap_plugin_factory_t *fm = m ? m->get_factory(CLAP_PLUGIN_FACTORY_ID) : NULL;
+        const clap_plugin_descriptor_t *synth = NULL, *echo = NULL;
+        uint32_t i;
+
+        for (i = 0; fm && i < fm->get_plugin_count(fm); i++)
+        {
+            const clap_plugin_descriptor_t *d = fm->get_plugin_descriptor(fm, i);
+
+            if (d && strcmp(d->id, MIDI_URI "#synth") == 0)
+                synth = d;
+            else if (d && strcmp(d->id, MIDI_URI) == 0)
+                echo = d;
+        }
+        CHECK(synth && synth->features && synth->features[0] && strcmp(synth->features[0], CLAP_PLUGIN_FEATURE_INSTRUMENT) == 0
+                  && !synth->features[1],
+              "an lv2:InstrumentPlugin's descriptor has the feature instrument (%s)",
+              synth && synth->features && synth->features[0] ? synth->features[0] : "none");
+        CHECK(echo && echo->features && echo->features[0] && strcmp(echo->features[0], CLAP_PLUGIN_FEATURE_AUDIO_EFFECT) == 0,
+              "and a plugin of no such class audio-effect (%s)", echo && echo->features && echo->features[0] ? echo->features[0] : "none");
+        omx_clap_lv2_entry_release(m);
+    }
 }
 
 static void t_refusals(void)

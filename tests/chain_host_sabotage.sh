@@ -159,6 +159,18 @@ stall_body() {
 run stall stall_body
 
 # 1. a member that joins closes its client, so the chain is one node: left open
+# an instrument heads a chain (#300): a member of no main input refused again, as it was
+arm instrument-head src/effects.c '/^static int member_fits/,/^}/s/^    else if (effect->in_ports > width/    else if (effect->in_ports == 0u)\n        snprintf(why, CHAIN_WHY_MAX, "has no main input");\n&/' \
+    'chain 7 10 11 -> resp -902' test-chain-instrument
+
+# an instrument after the head hears the chain's notes, the head's midi_in: never fed them
+arm instrument-notes src/effects.c 's/(effect->midi_port || (t_chain_notes \&\& effect->clap->note_inputs \&\& chain_source(effect)))/(effect->midi_port)/' \
+    'the second synth alone .the head bypassed., fed the head.s notes: velocity 100' test-chain-instrument
+
+# an instrument that declares an audio input is handed silence there: handed the walk instead
+arm instrument-silence src/effects.c '/^static void chain_stage_source/,/^}/s/chain_stage(ctx, g_silence_ports, outputs, frames);/chain_stage(ctx, inputs, outputs, frames);/' \
+    'synth . synth-in .an instrument with an input. -> gain x 0.1: velocity 100' test-chain-instrument
+
 arm one-node src/effects.c '/^static int chain_join/,/^}/s/^        jack_client_close(effect->jack_client);$/        (void)0;/' \
     'chain 7 10 11 12: one node'
 
@@ -183,7 +195,7 @@ arm head-remove src/effects.c 's/^        if (effect->chain)$/        if (0)/' \
     'remove 12: pass alone in its own client'
 
 # 7. members of different widths share a chain (#232): the old rule, one width end to end, put back
-arm width src/effects.c '/^static int member_fits/,/^}/s/^    return effect->in_ports >= 1u .*$/    return effect->in_ports == head->out_ports \&\& effect->out_ports == head->out_ports;/' \
+arm width src/effects.c '/^static int member_fits/,/^}/s/^    else if (effect->in_ports > width || effect->out_ports > width)$/    else if (effect->in_ports != head->out_ports || effect->out_ports != head->out_ports)/' \
     'chain: chain 10 18 19 -> '
 
 # 7b. and the library's walk is at least stereo: a mono head's walk only as wide as the head, the stereo member refused
@@ -196,7 +208,7 @@ arm outputs-wide src/effects.c '/^static void chain_outputs/,/^}/s/^    head_out
     'the mono head.s node has out and out_2'
 
 # 8. a member with a note port is no refusal (#400): the refusal of the first version taken back
-arm note-port src/effects.c 's/^        \/\/ every member.s main input and output of one channel or more and no wider than the head.s walk; a change of$/        if (i > 0 \&\& (effect->midi_port || effect->midi_out_port))\n            return ERR_INVALID_OPERATION;\n&/' \
+arm note-port src/effects.c 's/^        \/\/ every member.s main output of one channel or more, its main ports no wider than the head.s walk; a member of$/        if (i > 0 \&\& (effect->midi_port || effect->midi_out_port))\n            return ERR_INVALID_OPERATION;\n&/' \
     'chain: chain 9 15 13 -> '
 
 # 8b. and the member gets its note port again in a client of its own: the client made ready for it registers none

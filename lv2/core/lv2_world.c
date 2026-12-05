@@ -115,7 +115,7 @@ enum
     N_RDF_TYPE, N_RDFS_RANGE, N_RDFS_LABEL, N_SYMBOL, N_MINIMUM, N_MAXIMUM, N_DEFAULT,
     N_ATOM_FLOAT, N_ATOM_DOUBLE, N_ATOM_INT, N_ATOM_LONG, N_ATOM_BOOL, N_ATOM_STRING, N_ATOM_PATH, N_MIDI_EVENT, N_TIME_POSITION,
     N_IS_SIDECHAIN, N_PG_GROUP, N_PG_SIDECHAIN_OF, N_PG_MAIN_INPUT, N_PG_MAIN_OUTPUT, N_NAME, N_LABEL, N_PSET_PRESET, N_APPLIES_TO, N_UNIT,
-    N_RANGE_STEPS, N_STATE_STATE, N_LL_MIDI, N_COUNT
+    N_RANGE_STEPS, N_STATE_STATE, N_LL_MIDI, N_INSTRUMENT, N_COUNT
 };
 
 static const char *const NODE_URIS[N_COUNT] =
@@ -146,6 +146,7 @@ static const char *const NODE_URIS[N_COUNT] =
     [N_PATCH_READABLE] = LV2_PATCH__readable,
     [N_PATCH_PARAMETER] = LV2_CORE_PREFIX "Parameter",
     [N_RDF_TYPE] = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+    [N_INSTRUMENT] = LV2_CORE__InstrumentPlugin,
     [N_RDFS_RANGE] = "http://www.w3.org/2000/01/rdf-schema#range",
     [N_RDFS_LABEL] = "http://www.w3.org/2000/01/rdf-schema#label",
     [N_SYMBOL] = LV2_CORE__symbol,
@@ -183,6 +184,7 @@ struct lv2_bundle
     LilvNode *node;
     unsigned refs;
     char **uris, **names;
+    unsigned char *instrument;              // per plugin: an lv2:InstrumentPlugin (lv2_bundle_instrument)
     uint32_t count;
     struct lv2_bundle *next;
 };
@@ -273,6 +275,7 @@ static void bundle_free(struct lv2_bundle *b)
     }
     free(b->uris);
     free(b->names);
+    free(b->instrument);
     if (b->node)
         L.lilv_node_free(b->node);
     free(b->dir);
@@ -292,7 +295,8 @@ static int bundle_list(struct lv2_bundle *b)
         return -1;
     b->uris = calloc(n, sizeof(*b->uris));
     b->names = calloc(n, sizeof(*b->names));
-    if (!b->uris || !b->names)
+    b->instrument = calloc(n, sizeof(*b->instrument));
+    if (!b->uris || !b->names || !b->instrument)
         return -1;
     for (it = L.lilv_plugins_begin(all); !L.lilv_plugins_is_end(all, it); it = L.lilv_plugins_next(all, it))
     {
@@ -306,6 +310,15 @@ static int bundle_list(struct lv2_bundle *b)
         b->names[b->count] = strdup(name ? L.lilv_node_as_string(name) : "");
         if (name)
             L.lilv_node_free(name);
+        // its class, as its data says it (a lv2:InstrumentPlugin, Pianoteq's and sfizz's: a synth, whatever audio
+        // input it also declares), read once here, where the descriptor that names it is made
+        {
+            LilvNodes *types = L.lilv_plugin_get_value(pl, g.node[N_RDF_TYPE]);
+
+            b->instrument[b->count] = types && L.lilv_nodes_contains(types, g.node[N_INSTRUMENT]);
+            if (types)
+                L.lilv_nodes_free(types);
+        }
         if (!b->uris[b->count] || !b->names[b->count])
             return -1;
         b->count++;
@@ -445,6 +458,11 @@ const char *lv2_bundle_uri(const struct lv2_bundle *b, uint32_t index)
 const char *lv2_bundle_name(const struct lv2_bundle *b, uint32_t index)
 {
     return b && index < b->count ? b->names[index] : NULL;
+}
+
+int lv2_bundle_instrument(const struct lv2_bundle *b, uint32_t index)
+{
+    return b && index < b->count && b->instrument[index];
 }
 
 

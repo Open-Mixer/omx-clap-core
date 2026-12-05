@@ -37,7 +37,10 @@
  *
  *   lv2_run_test <omx-lv2-fakes.lv2 directory>
  */
+#include <dirent.h>
 #include <pthread.h>
+#include <stdio.h>
+#include <string.h>
 #include <sched.h>
 #include <time.h>
 #include <stdint.h>
@@ -326,6 +329,72 @@ static void worker_woken(void)
     rig_down(&g);
 }
 
+/* the times the thread named comm of this process was scheduled (its schedstat's timeslices), or -1 when no thread
+ * has that name; post: a count only ever grows while the thread lives */
+static long long thread_slices(const char *comm)
+{
+    char path[300], name[32], line[128];
+    long long slices = -1, run, wait, n;
+    DIR *dir = opendir("/proc/self/task");
+    struct dirent *e;
+
+    if (!dir)
+        return -1;
+    while ((e = readdir(dir)) != NULL && slices < 0)
+    {
+        FILE *f;
+
+        if (e->d_name[0] == '.')
+            continue;
+        snprintf(path, sizeof(path), "/proc/self/task/%s/comm", e->d_name);
+        if (!(f = fopen(path, "r")))
+            continue;
+        name[0] = '\0';
+        if (fgets(name, sizeof(name), f))
+            name[strcspn(name, "\n")] = '\0';
+        fclose(f);
+        if (strcmp(name, comm) != 0)
+            continue;
+        snprintf(path, sizeof(path), "/proc/self/task/%s/schedstat", e->d_name);
+        if ((f = fopen(path, "r")) && fgets(line, sizeof(line), f) && sscanf(line, "%lld %lld %lld", &run, &wait, &n) == 3)
+            slices = n;
+        if (f)
+            fclose(f);
+    }
+    closedir(dir);
+    return slices;
+}
+
+/* the worker sleeps while nothing is scheduled (plugin-hostd#377): with the 1 ms poll every engine configures, an idle
+ * worker used to wake about a thousand times a second to find its ring empty; it now waits on its semaphore alone, so
+ * over 200 ms it is scheduled a handful of times at most, and a request scheduled after the wait is still worked */
+static void worker_sleeps(void)
+{
+    static const struct lv2_core_config config = { lv2_core_provided, 1000u, 64u, 0u, NULL, NULL };
+    char why[LV2_CORE_WHY_MAX];
+    struct rig g;
+    float l[32] = { 0 };
+    long long before, after;
+    int ms;
+
+    g_rate = 48000.0;
+    CHECK(lv2_core_configure(&config, why) == 0, "configure a worker that polls every millisecond (%s)", why);
+    if (rig_up(&g, FAKE_WORKER, MAXB) != 0)
+        return;
+    nanosleep(&(const struct timespec){ 0, 20000000L }, NULL);  // the worker reached its wait
+    before = thread_slices("omx-lv2-worker");
+    nanosleep(&(const struct timespec){ 0, 200000000L }, NULL);
+    after = thread_slices("omx-lv2-worker");
+    CHECK(before >= 0 && after >= before && after - before <= 5,
+          "an idle worker sleeps: scheduled %lld times in 200 ms, a 1 ms poll would be ~200", after - before);
+    trace_clear();
+    run_rt(&g, l, NULL, 32);
+    for (ms = 0; ms < 1000 && worker_entered() == 0; ms++)
+        nanosleep(&(const struct timespec){ 0, 1000000L }, NULL);
+    CHECK(worker_entered() == 1 && ms < 1000, "a request after the sleep is worked at once (%d ms)", ms);
+    rig_down(&g);
+}
+
 int main(int argc, char **argv)
 {
     static const struct lv2_core_config config = { lv2_core_provided, 1000u, 64u, 0u, NULL, NULL };
@@ -362,6 +431,7 @@ int main(int argc, char **argv)
 
     in_child("worker full ring", worker_full_ring);
     in_child("worker woken", worker_woken);
+    in_child("worker sleeps", worker_sleeps);
     CHECK(lv2_core_configure(&config, why) == 0, "configure every provider, a 64-byte ring (%s)", why);
     for (r = 0; r < N_RATES; r++)
     {

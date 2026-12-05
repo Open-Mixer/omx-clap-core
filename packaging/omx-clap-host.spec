@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 Name: omx-clap-host
-Version:        0.38.1
+Version:        0.38.2
 Release: 1%{?dist}
 License: GPL-3.0-or-later
 Summary: Use CLAP and LV2 plugins on a JACK or PipeWire rig, driven like mod-host
@@ -318,6 +318,13 @@ the English source sentence.
 # END langpacks
 
 %changelog
+* Thu Dec 03 2026 Pau Aliagas <linuxnow@gmail.com> - 0.38.2-1
+- The LV2 worker thread sleeps until a request is scheduled, no 1 ms poll
+  (plugin-hostd#377).
+- omx-clap-host --capabilities says chain_members=64, the most members of a
+  chain (plugin-hostd#390).
+- An instrument may head a chain, and two may share one as a layer (#300).
+
 * Wed Dec 02 2026 Pau Aliagas <linuxnow@gmail.com> - 0.38.1-1
 - ci: the field-dump checks read omx-contract at its v0.25.0 tag; the
   pre-rename v3.20.0 tag is gone from omx-contract. No code change.

@@ -89,8 +89,10 @@ enum omx_hosted_fault
 {
     OMX_HOSTED_FAULT_NONE = 0,
     OMX_HOSTED_FAULT_NONFINITE = 1,     ///< non-finite output blocks struck the counter out
-    OMX_HOSTED_FAULT_PROCESS_ERROR = 2  ///< CLAP_PROCESS_ERROR blocks struck the counter out: the plugin did not run
+    OMX_HOSTED_FAULT_PROCESS_ERROR = 2, ///< CLAP_PROCESS_ERROR blocks struck the counter out: the plugin did not run
                                         ///< the block (its own refusal, or a host fault its log names), never its output
+    OMX_HOSTED_FAULT_TRAPPED = 3        ///< the plugin faulted inside its process call and the fault trap contained it
+                                        ///< (fault_trap.h): at once, no strike count; the host calls nothing of it again
 };
 
 /** What one block was, for omx_hosted_run_end_why. */
@@ -98,7 +100,9 @@ enum omx_hosted_block
 {
     OMX_HOSTED_BLOCK_USABLE = 1,        ///< finite output: delivered
     OMX_HOSTED_BLOCK_NONFINITE = 0,     ///< non-finite output: discarded, struck
-    OMX_HOSTED_BLOCK_ERROR = -1         ///< CLAP_PROCESS_ERROR: discarded, struck apart
+    OMX_HOSTED_BLOCK_ERROR = -1,        ///< CLAP_PROCESS_ERROR: discarded, struck apart
+    OMX_HOSTED_BLOCK_TRAPPED = -2       ///< the process call faulted and the trap contained it: discarded, the stage
+                                        ///< already faulted OMX_HOSTED_FAULT_TRAPPED, nothing struck
 };
 
 /**
@@ -382,6 +386,12 @@ static inline void omx_hosted_run_end_why(struct omx_hosted_stage *h, int block,
     const float *wet_r;
 
     omx_hosted_count(&h->runs, 1);
+    if (block == OMX_HOSTED_BLOCK_TRAPPED)
+    {
+        // the trap faulted the stage already: the lane holds the dry block, and the body is dry from here on
+        atomic_store_explicit(&h->rendered_wet, 0, memory_order_release);
+        return;
+    }
     if (block != OMX_HOSTED_BLOCK_USABLE)
     {
         // a process error is counted and struck apart from non-finite output: the plugin did not run the block, so

@@ -20,7 +20,7 @@ CORE_VERSION = $(VERSION)
 CORE_SO = lib$(CORE).so
 CORE_SONAME = $(CORE_SO).$(CORE_MAJOR)
 CORE_FILE = $(CORE_SO).$(CORE_VERSION)
-CORE_HEADERS = src/clap_host.h src/clap_host_extensions.h src/omx_msgring.h src/clap_stage.h src/hosted_stage.h src/clap_host_limits.h src/omx_clap_vocabulary.h src/hosted_stage_limits.h src/omx_clap_ext.h src/omx_param_units.h src/omx_param_unit_ids.h src/omx_param_scales.h src/clap_meters.h src/omx_clap_raw.h src/omx_clap_midi.h src/clap_chain.h src/abi_guard.h
+CORE_HEADERS = src/clap_host.h src/clap_host_extensions.h src/omx_msgring.h src/clap_stage.h src/hosted_stage.h src/clap_host_limits.h src/omx_clap_vocabulary.h src/hosted_stage_limits.h src/omx_clap_ext.h src/omx_param_units.h src/omx_param_unit_ids.h src/omx_param_scales.h src/clap_meters.h src/omx_clap_raw.h src/omx_clap_midi.h src/clap_chain.h src/abi_guard.h src/fault_trap.h
 CORE_MAP = src/omx-clap.map
 # the hosting items as TypeScript modules, installed for a TypeScript build to import: the stage's numbers (data/hosting.json's
 # render word), the idle and window codes (the hosting domain's x-render) and the vocabulary
@@ -142,7 +142,7 @@ LDFLAGS += -Wl,--no-undefined
 # source and object files
 SRC = src/main.c src/effects.c src/lv2_locate.c src/preset_file.c src/window.c
 OBJ = $(SRC:.c=.o)
-CORE_SRC = src/clap_host.c src/idle_hold.c src/clap_chain.c src/thread_pool.c
+CORE_SRC = src/clap_host.c src/idle_hold.c src/clap_chain.c src/thread_pool.c src/fault_trap.c
 CORE_OBJ = $(CORE_SRC:.c=.o) src/abi_guard.o
 
 # the scanner shares the plugin loading with the host through the core, and the LV2 adapter's world for --fields lv2:,
@@ -299,9 +299,11 @@ install-pc:
 # the test fixtures' sources and the one makefile that builds them (tests/fixtures.mk), flat under the devel package's
 # fixturesdir: a consumer's tests build them into a directory of their own, never into the installed tree
 install-fixtures:
-	install -d $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/omx-worker-gain.lv2
-	install -m 644 tests/fixtures.mk tests/fault_clap.c $(LV2_FIXTURE_DIR)/lv2_worker_gain.c $(LV2_FIXTURE_DIR)/lv2_worker_gain.h $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/
+	install -d $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/omx-worker-gain.lv2 $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/omx-fault.lv2
+	install -m 644 tests/fixtures.mk tests/fault_clap.c $(LV2_FIXTURE_DIR)/lv2_worker_gain.c $(LV2_FIXTURE_DIR)/lv2_worker_gain.h \
+	    $(LV2_FIXTURE_DIR)/lv2_fault.c $(LV2_FIXTURE_DIR)/lv2_fault.h $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/
 	install -m 644 $(LV2_FIXTURE_DIR)/omx-worker-gain.lv2/*.ttl $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/omx-worker-gain.lv2/
+	install -m 644 $(LV2_FIXTURE_DIR)/omx-fault.lv2/*.ttl $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/omx-fault.lv2/
 
 .PHONY: install-pc install-fixtures test-fixtures-install
 
@@ -545,7 +547,7 @@ docs-site: docs
 	cp docs/*.md $(DOCS_OUT)/docs/
 
 clean:
-	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/instance_footprint_test tests/instance_footprint_sabotage tests/instance_footprint_sabotage.log tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan
+	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_fault_trap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/instance_footprint_test tests/instance_footprint_sabotage tests/instance_footprint_sabotage.log tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan
 
 -include $(wildcard src/*.d lv2/*/*.d)
 
@@ -1351,7 +1353,7 @@ tests/resource_hints_test: tests/resource_hints_test.c tests/test_util.h $(CORE_
 # the library as a program outside this tree sees it: installed into a prefix of its own, found through its pkg-config file
 # and linked by that alone, with the defaults; the export list and the libraries it names are read off the file
 test-core: tests/core_link_test tests/fake.clap tests/fake_synth.clap tests/fault-1.clap $(CORE_SO)
-	sh tests/exports.sh $(CORE_FILE) $(CORE_MAP) src/clap_host.h src/clap_chain.h src/abi_guard.h
+	sh tests/exports.sh $(CORE_FILE) $(CORE_MAP) src/clap_host.h src/clap_chain.h src/abi_guard.h src/fault_trap.h src/clap_stage.h
 	for h in $(CORE_HEADERS); do echo "#include \"$$(basename $$h)\"" | $(CC) -x c -fsyntax-only -Wall -Wextra -Werror -std=gnu99 -Isrc $(CLAP_CFLAGS) $(DSP_CFLAGS) - || exit 1; done; echo "ok   each installed header compiles on its own"
 	@echo "the RT headers reach nothing that loads, allocates or waits:"; ! grep -n -E '#include <(dlfcn|pthread|stdlib|unistd|stdio)\.h>|clap_entry|dlopen|malloc|calloc' src/hosted_stage.h src/clap_stage.h src/omx_msgring.h && echo "ok   hosted_stage.h, clap_stage.h and omx_msgring.h include none of dlfcn, pthread, stdlib, unistd, stdio and name no clap_entry, dlopen or allocator"
 	./tests/core_link_test $(abspath $(CORE_LINK_FIXTURES))
@@ -1367,11 +1369,11 @@ tests/core_link_test: tests/core_link_test.c $(CORE_SO) omx-clap.pc.in
 
 # what one stage block costs, as the header is and with the six in_cycle stores relaxed (omx_clap_run's two,
 # omx_clap_run_ports' two and omx_clap_run_direct_status' two): a measurement
-bench-stage: tests/stage_bench.c src/clap_stage.h src/hosted_stage.h src/hosted_stage_limits.h src/omx_clap_midi.h src/omx_msgring.h src/abi_guard.h src/abi_guard.S
+bench-stage: tests/stage_bench.c src/clap_stage.h src/hosted_stage.h src/hosted_stage_limits.h src/omx_clap_midi.h src/omx_msgring.h src/abi_guard.h src/fault_trap.h src/abi_guard.S
 	mkdir -p build/bench-relaxed
 	sed -e 's/atomic_store(&s->in_cycle, \([01]\));/atomic_store_explicit(\&s->in_cycle, \1, memory_order_relaxed);/' src/clap_stage.h > build/bench-relaxed/clap_stage.h
 	test $$(grep -c 'in_cycle, [01], memory_order_relaxed' build/bench-relaxed/clap_stage.h) -eq 6
-	cp src/hosted_stage.h src/hosted_stage_limits.h src/clap_host_limits.h src/omx_clap_midi.h src/abi_guard.h src/omx_msgring.h build/bench-relaxed/
+	cp src/hosted_stage.h src/hosted_stage_limits.h src/clap_host_limits.h src/omx_clap_midi.h src/abi_guard.h src/omx_msgring.h src/fault_trap.h build/bench-relaxed/
 	$(CC) -Isrc $(CLAP_CFLAGS) $(CFLAGS) -Werror -DBENCH_LABEL='"seq_cst"' -o build/stage_bench_seq_cst $< src/abi_guard.S -lm
 	$(CC) -Ibuild/bench-relaxed $(CLAP_CFLAGS) $(CFLAGS) -Werror -DBENCH_LABEL='"relaxed"' -o build/stage_bench_relaxed $< src/abi_guard.S -lm
 	for i in 1 2 3; do ./build/stage_bench_seq_cst; ./build/stage_bench_relaxed; done
@@ -1763,7 +1765,8 @@ LV2_BUNDLES = build/lv2/omx-host-fixture.lv2/omx-host-fixture.so build/lv2/omx-w
               build/lv2/omx-cv-fixture.lv2/omx-cv-fixture.so \
               build/lv2/omx-event-fixture.lv2/omx-event-fixture.so \
               build/lv2/omx-ll-midi-fixture.lv2/omx-ll-midi-fixture.so \
-              build/lv2/omx-layout-fixture.lv2/omx-layout-fixture.so
+              build/lv2/omx-layout-fixture.lv2/omx-layout-fixture.so \
+              build/lv2/omx-fault.lv2/omx-fault.so
 
 # the fixture bundles through the parity runner end to end, in a PipeWire of its own, at 48 and 96 kHz; mod-host
 # needed. After LV2_BUNDLES: a rule's prerequisites are read where the rule stands, and above it they were empty
@@ -1944,7 +1947,7 @@ test-lv2-tsan: $(LV2_TSAN_DIR)/lv2_activate_run_race_test $(LV2_BUNDLES)
 .PHONY: test-lv2 test-lv2-plain test-package test-lv2-core test-lv2-clap test-lv2-link install-lv2
 # the LV2 adapter's plain tier, and with it its sanitizer tiers (address, thread), which CI runs in a job with their
 # environment
-test-lv2-plain: test-lv2-core test-lv2-clap test-lv2-link test-lv2-validate test-lv2-drain-sabotage
+test-lv2-plain: test-lv2-core test-lv2-clap test-lv2-link test-lv2-validate test-lv2-drain-sabotage test-fault-trap test-fault-trap-sabotage
 test-lv2: test-lv2-plain test-lv2-asan test-lv2-tsan
 # what a package build runs (the spec's %check, debian/rules' dh_auto_test): the plain tier, no sanitizer; a package
 # build has no libtsan and may not map ThreadSanitizer's address space (#32, tests/package-check-plain.sh)
@@ -1952,6 +1955,35 @@ test-package: test-fake test-lv2-plain
 
 lv2/tests/lv2_clap_test: lv2/tests/lv2_clap_test.c $(LV2_LIB) $(CORE_SO) lv2/tests/lv2_test_util.h $(LV2_FIXTURE_DIR)/lv2_direct_fixture.h $(LV2_FIXTURE_DIR)/lv2_fakes.h $(LV2_FIXTURE_DIR)/lv2_event_fixture.h $(LV2_FIXTURE_DIR)/lv2_ll_midi_fixture.h $(LV2_FIXTURE_DIR)/lv2_hints_fixture.h
 	$(CC) $(LV2_TEST_CFLAGS) $(CLAP_CFLAGS) -o $@ $< $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK_TEST) $(LV2_WRAP) -Wl,--wrap=pthread_create -ldl -lpthread -lm
+
+# the in-process stage's fault trap (src/fault_trap.h, #319) against omx-fault.lv2, every arm in a child of its own: a
+# guard-page overrun and a division by zero CONTAINED (the faulting instance dry, the other at -20 dB for every block
+# after), a wild store and the host's own fault NOT
+lv2/tests/lv2_fault_trap_test: lv2/tests/lv2_fault_trap_test.c $(LV2_LIB) $(CORE_SO) $(LV2_FIXTURE_DIR)/lv2_fault.h
+	$(CC) $(LV2_TEST_CFLAGS) -I$(LV2_FIXTURE_DIR) $(CLAP_CFLAGS) -o $@ $< $(LV2_LIB) $(CRYPTO_LIBS) $(CORE_LINK_TEST) -ldl -lpthread -lm
+
+.PHONY: test-fault-trap test-fault-trap-sabotage
+test-fault-trap: lv2/tests/lv2_fault_trap_test build/lv2/omx-fault.lv2/omx-fault.so
+	./lv2/tests/lv2_fault_trap_test build/lv2
+
+# the trap broken in a copy of its source, the test built on it with the core's sources: each copy must go red.
+# no-trap: built -DOMX_NO_TRAP, nothing installed, the contained faults kill their child. any-address: the region test
+# dropped, so the wild store is swallowed too
+FAULT_SAB_DIR = build/fault-trap-sabotage
+test-fault-trap-sabotage: lv2/tests/lv2_fault_trap_test.c src/fault_trap.c $(CORE_SRC) $(CORE_HEADERS) $(LV2_LIB) build/lv2/omx-fault.lv2/omx-fault.so
+	@mkdir -p $(FAULT_SAB_DIR)/any-address
+	sed -e 's|if (sig == SIGFPE \|\| (a >= f->lo \&\& a < f->hi))|if (1)|' src/fault_trap.c > $(FAULT_SAB_DIR)/any-address/fault_trap.c
+	! cmp -s src/fault_trap.c $(FAULT_SAB_DIR)/any-address/fault_trap.c
+	for arm in no-trap any-address; do \
+	    src=src/fault_trap.c; def=; \
+	    if [ $$arm = no-trap ]; then def=-DOMX_NO_TRAP; else src=$(FAULT_SAB_DIR)/any-address/fault_trap.c; fi; \
+	    $(CC) $(LV2_TEST_CFLAGS) -I$(LV2_FIXTURE_DIR) $(CLAP_CFLAGS) $$def -DOMX_CLAP_VERSION='"$(VERSION)"' -DOMX_CLAP_VERSION_NUM=$(VERSION_NUM)u \
+	        -o $(FAULT_SAB_DIR)/$$arm.test lv2/tests/lv2_fault_trap_test.c $(filter-out src/fault_trap.c,$(CORE_SRC)) $$src src/abi_guard.S \
+	        $(LV2_LIB) $(CRYPTO_LIBS) -ldl -lpthread -lm || exit 1; \
+	    if ./$(FAULT_SAB_DIR)/$$arm.test build/lv2 > $(FAULT_SAB_DIR)/$$arm.log 2>&1; then \
+	        echo "FAIL fault-trap sabotage $$arm: the test stayed green"; exit 1; fi; \
+	    echo "ok   fault-trap sabotage $$arm: red ($$(grep -c '^FAIL' $(FAULT_SAB_DIR)/$$arm.log) checks failed)"; \
+	done
 
 # lv2/clap: the CLAP face of the adapter, and the arms whose body is libomx-clap's run through it
 test-lv2-clap: lv2/tests/lv2_clap_test $(LV2_BUNDLES) $(LV2_HINTS_BUNDLES)

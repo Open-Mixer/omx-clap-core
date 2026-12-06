@@ -299,9 +299,11 @@ install-pc:
 # the test fixtures' sources and the one makefile that builds them (tests/fixtures.mk), flat under the devel package's
 # fixturesdir: a consumer's tests build them into a directory of their own, never into the installed tree
 install-fixtures:
-	install -d $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/omx-worker-gain.lv2
-	install -m 644 tests/fixtures.mk tests/fault_clap.c $(LV2_FIXTURE_DIR)/lv2_worker_gain.c $(LV2_FIXTURE_DIR)/lv2_worker_gain.h $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/
+	install -d $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/omx-worker-gain.lv2 $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/omx-fault.lv2
+	install -m 644 tests/fixtures.mk tests/fault_clap.c $(LV2_FIXTURE_DIR)/lv2_worker_gain.c $(LV2_FIXTURE_DIR)/lv2_worker_gain.h \
+	    $(LV2_FIXTURE_DIR)/lv2_fault.c $(LV2_FIXTURE_DIR)/lv2_fault.h $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/
 	install -m 644 $(LV2_FIXTURE_DIR)/omx-worker-gain.lv2/*.ttl $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/omx-worker-gain.lv2/
+	install -m 644 $(LV2_FIXTURE_DIR)/omx-fault.lv2/*.ttl $(DESTDIR)$(DATADIR)/$(CORE)/fixtures/omx-fault.lv2/
 
 .PHONY: install-pc install-fixtures test-fixtures-install
 
@@ -1763,7 +1765,8 @@ LV2_BUNDLES = build/lv2/omx-host-fixture.lv2/omx-host-fixture.so build/lv2/omx-w
               build/lv2/omx-cv-fixture.lv2/omx-cv-fixture.so \
               build/lv2/omx-event-fixture.lv2/omx-event-fixture.so \
               build/lv2/omx-ll-midi-fixture.lv2/omx-ll-midi-fixture.so \
-              build/lv2/omx-layout-fixture.lv2/omx-layout-fixture.so
+              build/lv2/omx-layout-fixture.lv2/omx-layout-fixture.so \
+              build/lv2/omx-fault.lv2/omx-fault.so
 
 # the fixture bundles through the parity runner end to end, in a PipeWire of its own, at 48 and 96 kHz; mod-host
 # needed. After LV2_BUNDLES: a rule's prerequisites are read where the rule stands, and above it they were empty

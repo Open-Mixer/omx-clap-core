@@ -642,6 +642,13 @@ struct omx_clap_instance
     float **aux_out_scratch;            ///< in aux_out_block: each auxiliary output channel's scratch block, the stage's aux_scratch
     uint32_t *aux_out_stage_base;       ///< in aux_out_block: the stage's per-port bases
     struct omx_clap_note_store *note_store;  ///< the stage's note storage while the plugin declares a note input, else NULL
+
+    // after ABI 23, appended so no field moves: the fault trap's record (fault_trap.h, #319), written by the thread whose
+    // stage call faulted when the trap contained it, read by omx_clap_host_trapped. Once set, the instance makes no
+    // further call into its plugin: the stage carries dry, and stop, deactivate and close leave the plugin alone
+    _Atomic int trap_signo;             ///< the contained signal, 0 for none
+    int trap_code;                      ///< its si_code
+    uintptr_t trap_addr;                ///< its si_addr
 };
 
 
@@ -697,6 +704,15 @@ _Static_assert(offsetof(struct omx_clap_instance, keeps_on) - offsetof(struct om
                    && offsetof(struct omx_clap_instance, extra_in) - offsetof(struct omx_clap_instance, abi)
                           == offsetof(struct omx_clap_guard_tail, extra_in),
                "struct omx_clap_guard_tail lays out the instance's tail from its guard on");
+
+/** The fault the trap contained in the instance's process call (fault_trap.h, #319): 1 and *out filled when there was
+ * one, 0 otherwise. Any thread: written once by the thread that ran the stage, read with acquire. */
+OMX_CLAP_EXPORT int omx_clap_host_trapped(const struct omx_clap_instance *in, struct omx_fault_trap_info *out);
+
+/** The hosting code the instance's sticky stage fault answers, the word every refusal of the plugin carries, or NULL
+ * while it has none: a contained fault (OMX_HOSTED_FAULT_TRAPPED) CLAP_HOST_CODE_CRASHED_LIVE, non-finite output
+ * CLAP_HOST_CODE_OUTPUT_NON_FINITE, process errors OMX_HOSTING_CLAP_PROCESS_ERROR. Any thread. */
+OMX_CLAP_EXPORT const char *omx_clap_host_fault_code(const struct omx_clap_instance *in);
 
 /** The version of the library at run time, major * 10000 + minor * 100 + patch. */
 OMX_CLAP_EXPORT uint32_t omx_clap_core_version(void);

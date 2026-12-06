@@ -81,6 +81,7 @@
 #include <clap/process.h>
 
 #include "abi_guard.h"
+#include "fault_trap.h"
 #include "hosted_stage.h"
 #include "omx_clap_midi.h"
 #include "omx_msgring.h"
@@ -1850,14 +1851,40 @@ static inline void omx_clap_expand_constant(struct omx_clap_stage *s, uint32_t n
 }
 
 /**
+ * The stage's process call through the fault trap (fault_trap.h, src/fault_trap.c): 0 with `*status` when the plugin
+ * returned; the signal when the trap contained a fault in the call, the stage then faulted OMX_HOSTED_FAULT_TRAPPED. An
+ * instance's stage contains a fault inside its own bounce mapping; a stage of its own (guard_off 0) only a SIGFPE.
+ * Weak: a program that links this header without libomx-clap has no trap, and its stages call the plugin directly.
+ */
+#if defined(OMX_CLAP_STAGE_TRAP_DEFINED)
+OMX_FAULT_TRAP_EXPORT int omx_clap_stage_process_trapped(struct omx_clap_stage *s, clap_process_status *status);
+#define OMX_CLAP_STAGE_TRAP_LINKED 1
+#else
+OMX_FAULT_TRAP_EXPORT int omx_clap_stage_process_trapped(struct omx_clap_stage *s, clap_process_status *status) __attribute__((weak));
+#define OMX_CLAP_STAGE_TRAP_LINKED (omx_clap_stage_process_trapped != NULL)
+#endif
+
+/** whether the stage's plugin faulted in a call the trap contained: nothing of it is called again */
+static inline int omx_clap_stage_trapped(const struct omx_clap_stage *s)
+{
+    return atomic_load_explicit(&((struct omx_clap_stage *)(uintptr_t)s)->h.fault, memory_order_acquire) == OMX_HOSTED_FAULT_TRAPPED;
+}
+
+/**
  * The plugin's half of a block before the scan: drain, process, flush-to-zero, expand, on the main buffers as they are
- * bound for the block. OMX_HOSTED_BLOCK_ERROR on a process error, OMX_HOSTED_BLOCK_USABLE otherwise: the caller scans
- * the output where the plugin wrote it. `*said`, when `said` is not NULL, is the status process() returned.
+ * bound for the block. OMX_HOSTED_BLOCK_ERROR on a process error, OMX_HOSTED_BLOCK_TRAPPED when the call faulted and
+ * the fault trap contained it (or the plugin faulted so before: it is not called), OMX_HOSTED_BLOCK_USABLE otherwise: the
+ * caller scans the output where the plugin wrote it. `*said`, when `said` is not NULL, is the status process() returned
+ * (CLAP_PROCESS_ERROR on a trapped call).
  */
 static inline int omx_clap_process_block(struct omx_clap_stage *s, uint32_t n, clap_process_status *said)
 {
     clap_process_status status;
-    const int quiet = omx_clap_block_quiet(s);
+    int quiet;
+
+    if (omx_clap_stage_trapped(s))
+        return OMX_HOSTED_BLOCK_TRAPPED;    // a plugin that faulted is never called again (the warm-up's later blocks)
+    quiet = omx_clap_block_quiet(s);
 
     // a quiet block hands the plugin the empty list and drains nothing: no event is built, and neither the stage's
     // list nor the instance's around it is read
@@ -1876,8 +1903,29 @@ static inline int omx_clap_process_block(struct omx_clap_stage *s, uint32_t n, c
     {
         struct omx_abi_guard *const g = omx_clap_stage_guard(s);
 
-        status = (clap_process_status)(int32_t)omx_abi_g(g, "process", (const void *)s->plugin->process, OMX_ABI_A(s->plugin),
-                                                         OMX_ABI_A(&s->proc), 0, 0, 0, 0);
+        if (OMX_CLAP_STAGE_TRAP_LINKED)
+        {
+            if (omx_clap_stage_process_trapped(s, &status) != 0)
+            {
+                // a fault the trap contained: the stage is faulted for good and the plugin's output is not read. What
+                // the block set up for the call is put back as a returning call leaves it
+                if (g)
+                    omx_abi_guard_block(g);
+                if (quiet)
+                    s->proc.in_events = &s->in_events;
+                else if (s->note_inputs)
+                    atomic_store_explicit(&s->notes_visible, 0, memory_order_release);
+                omx_denormals_off();
+                s->steady_time += (int64_t)n;
+                s->n_events = 0;
+                if (said)
+                    *said = CLAP_PROCESS_ERROR;
+                return OMX_HOSTED_BLOCK_TRAPPED;
+            }
+        }
+        else
+            status = (clap_process_status)(int32_t)omx_abi_g(g, "process", (const void *)s->plugin->process, OMX_ABI_A(s->plugin),
+                                                             OMX_ABI_A(&s->proc), 0, 0, 0, 0);
         if (g)
             omx_abi_guard_block(g);
     }
@@ -2322,7 +2370,7 @@ static inline int omx_clap_run_locked_status(struct omx_clap_stage *s, float *l,
     }
     if (st == OMX_CLAP_STOPPING && atomic_compare_exchange_strong(&s->state, &st, OMX_CLAP_STOPPED))
     {
-        if (s->plugin->stop_processing)
+        if (s->plugin->stop_processing && !omx_clap_stage_trapped(s))
             omx_abi_g(omx_clap_stage_guard(s), "stop_processing", (const void *)s->plugin->stop_processing, OMX_ABI_A(s->plugin), 0, 0, 0, 0, 0);
         st = OMX_CLAP_STOPPED;
     }
@@ -2501,7 +2549,7 @@ static inline uint32_t omx_clap_take_state(struct omx_clap_stage *s)
     }
     if (st == OMX_CLAP_STOPPING && atomic_compare_exchange_strong(&s->state, &st, OMX_CLAP_STOPPED))
     {
-        if (s->plugin->stop_processing)
+        if (s->plugin->stop_processing && !omx_clap_stage_trapped(s))
             omx_abi_g(omx_clap_stage_guard(s), "stop_processing", (const void *)s->plugin->stop_processing, OMX_ABI_A(s->plugin), 0, 0, 0, 0, 0);
         st = OMX_CLAP_STOPPED;
     }
@@ -2909,6 +2957,8 @@ static inline uint32_t omx_clap_prime(struct omx_clap_stage *s, uint32_t n)
         return UINT32_MAX;
     omx_clap_prime_touch(s);
     bad = omx_hosted_prime(&s->h, n, omx_clap_prime_block, s);
+    if (omx_clap_stage_trapped(s))
+        return UINT32_MAX;      // it faulted in the warm-up and the trap contained it: nothing of it is called again
     if (s->plugin->reset)
         omx_abi_g(omx_clap_stage_guard(s), "reset", (const void *)s->plugin->reset, OMX_ABI_A(s->plugin), 0, 0, 0, 0, 0);
     if (s->plugin->stop_processing)

@@ -150,7 +150,10 @@ jobs:
       - name: The tools
         run: dnf install -y --setopt=install_weak_deps=False git make nodejs python3 pkgconf-pkg-config diffutils gcc
 
+      # the whole history: the contract ratchet below judges this change against its merge base with devel
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # the channel, as consumers get it; its installed omx-contract tree is what test-contract reads
       - name: Add the OpenMixer channel
@@ -180,6 +183,15 @@ jobs:
 
       - name: make test-contract
         run: make test-contract OMX_CONTRACT_DIR=/usr/lib/omx-contract
+
+      # the installed omx-contract-ratchet: every touched exported C function and public Python function carries its
+      # doc comment with PRE and POST, its PRE checked; red when one does not (docs in omx-contract)
+      - name: make contract-ratchet
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git fetch --no-tags origin devel:refs/remotes/origin/devel
+          make contract-ratchet
 
       # libomx-domain ships omx-domain, the loader's command: make test-domain opens the installed hosting domain with it;
       # check-domain holds contract.d/hosting/hosting.json, the one home of the hosting codes: domain check, fmt, validate, every code documented

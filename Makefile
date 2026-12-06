@@ -651,6 +651,18 @@ test-scan-asan: tests/clap_scan_asan tests/fake.clap tests/crash.clap
 # packaging (#117); it owns the panel-description layout. No omx-plugins package is installed either, plugins included:
 # the tests that load a published plugin are desk-only (DESK_ONLY, tests/desk_only.tsv), each with the piece CI runs.
 .PHONY: test-no-upward-deps
+# The contract ratchet (omx-contract's omx-contract-ratchet, docs/contract-ratchet.md there; never a copy here): every
+# exported C function a change touches carries a doc comment with PRE: and POST: lines and checks its PRE (assert, or
+# <omxcontract/omx_check.h>'s OMXC_PRE; OMXC_RT_PRE on the audio thread, compiled out under NDEBUG), and every public
+# Python function its docstring with both lines. Judged against the merge base with origin/devel (CONTRACT_BASE names
+# another); only touched functions, never old code.
+OMX_CONTRACT_RATCHET ?= omx-contract-ratchet
+.PHONY: contract-ratchet
+contract-ratchet:
+	$(OMX_CONTRACT_RATCHET) --self-test c py
+	$(OMX_CONTRACT_RATCHET) c . --src src --src lv2/core --src lv2/clap
+	$(OMX_CONTRACT_RATCHET) py . --src tools
+
 test-no-upward-deps:
 	bash tests/no-upward-deps-check.sh --self-test
 	bash tests/no-upward-deps-check.sh

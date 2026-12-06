@@ -55,7 +55,10 @@
  *   org.omx-clap-host.test.synth-midi2    mono out, the MIDI 2.0 note dialect only, no preference: plays from
  *                                         CLAP_EVENT_MIDI2 channel voice messages (UMP message type 4, group 0), the
  *                                         velocity's top 7 bits
- *   org.omx-clap-host.test.synth-midi2-pref stereo out, CLAP and MIDI 2.0, MIDI 2.0 preferred: plays the same */
+ *   org.omx-clap-host.test.synth-midi2-pref stereo out, CLAP and MIDI 2.0, MIDI 2.0 preferred: plays the same
+ *   org.omx-clap-host.test.synth-in       stereo out, CLAP note dialect, an instrument with a MAIN mono audio input, as
+ *                                         Pianoteq's LV2 declares one: its input is added to both outputs, so what a
+ *                                         host hands it there is heard (a chain hands an instrument silence, #300) */
 
 #include <math.h>
 #include <stdio.h>
@@ -76,6 +79,7 @@
 #define ID_SYNTH_ARP_MIDI "org.omx-clap-host.test.synth-arp-midi"
 #define ID_SYNTH_MIDI2  "org.omx-clap-host.test.synth-midi2"
 #define ID_SYNTH_MIDI2_PREF "org.omx-clap-host.test.synth-midi2-pref"
+#define ID_SYNTH_IN     "org.omx-clap-host.test.synth-in"
 
 /** the release of a synth-poly voice, in frames from its note off to its NOTE_END */
 #define FAKE_SYNTH_RELEASE  1024u
@@ -110,21 +114,23 @@ typedef struct LAYOUT_T {
     int poly;
     uint32_t note_outputs;      ///< 0 or 1: the arpeggiator's note output
     uint32_t out_dialect;       ///< the note output's one dialect
+    uint32_t main_input;        ///< 0 or 1: a main mono audio input, added to every output
 } layout_t;
 
 static const layout_t g_layouts[] = {
-    { ID_SYNTH,       2, 0, 1, CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_CLAP, 1, 0, 0, 0 },
-    { ID_SYNTH_MIDI,  1, 0, 1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI, 1, 0, 0, 0 },
-    { ID_SYNTH_AUX,   2, 1, 1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 0, 0, 0 },
-    { ID_SYNTH_WIDE,  4, 0, 1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 0, 0, 0 },
-    { ID_SYNTH_NOTES, 2, 0, 2, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 0, 0, 0 },
-    { ID_SYNTH_MPE,   2, 0, 1, CLAP_NOTE_DIALECT_MIDI_MPE, CLAP_NOTE_DIALECT_MIDI_MPE, 1, 0, 0, 0 },
-    { ID_SILENT,      2, 0, 0, 0, 0, 0, 0, 0, 0 },
-    { ID_SYNTH_POLY,  2, 0, 1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 1, 0, 0 },
-    { ID_SYNTH_ARP,   2, 0, 1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 0, 1, CLAP_NOTE_DIALECT_CLAP },
-    { ID_SYNTH_ARP_MIDI, 2, 0, 1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 0, 1, CLAP_NOTE_DIALECT_MIDI },
-    { ID_SYNTH_MIDI2, 1, 0, 1, CLAP_NOTE_DIALECT_MIDI2, 0, 1, 0, 0, 0 },
-    { ID_SYNTH_MIDI2_PREF, 2, 0, 1, CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI2, CLAP_NOTE_DIALECT_MIDI2, 1, 0, 0, 0 },
+    { ID_SYNTH,       2, 0, 1, CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_CLAP, 1, 0, 0, 0, 0 },
+    { ID_SYNTH_MIDI,  1, 0, 1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI, 1, 0, 0, 0, 0 },
+    { ID_SYNTH_AUX,   2, 1, 1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 0, 0, 0, 0 },
+    { ID_SYNTH_WIDE,  4, 0, 1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 0, 0, 0, 0 },
+    { ID_SYNTH_NOTES, 2, 0, 2, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 0, 0, 0, 0 },
+    { ID_SYNTH_MPE,   2, 0, 1, CLAP_NOTE_DIALECT_MIDI_MPE, CLAP_NOTE_DIALECT_MIDI_MPE, 1, 0, 0, 0, 0 },
+    { ID_SILENT,      2, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    { ID_SYNTH_POLY,  2, 0, 1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 1, 0, 0, 0 },
+    { ID_SYNTH_ARP,   2, 0, 1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 0, 1, CLAP_NOTE_DIALECT_CLAP, 0 },
+    { ID_SYNTH_ARP_MIDI, 2, 0, 1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP, 1, 0, 1, CLAP_NOTE_DIALECT_MIDI, 0 },
+    { ID_SYNTH_MIDI2, 1, 0, 1, CLAP_NOTE_DIALECT_MIDI2, 0, 1, 0, 0, 0, 0 },
+    { ID_SYNTH_MIDI2_PREF, 2, 0, 1, CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI2, CLAP_NOTE_DIALECT_MIDI2, 1, 0, 0, 0, 0 },
+    { ID_SYNTH_IN,    2, 0, 1, CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_CLAP, 1, 0, 0, 0, 1 },
 };
 
 #define LAYOUT_COUNT (sizeof(g_layouts) / sizeof(g_layouts[0]))
@@ -212,7 +218,7 @@ static void descriptors_fill(void)
 static uint32_t audio_ports_count(const clap_plugin_t *plugin, bool is_input)
 {
     const synth_t *synth = plugin->plugin_data;
-    return is_input ? synth->layout->aux_inputs : 1;
+    return is_input ? synth->layout->main_input + synth->layout->aux_inputs : 1;
 }
 
 static bool audio_ports_get(const clap_plugin_t *plugin, uint32_t index, bool is_input, clap_audio_port_info_t *info)
@@ -224,7 +230,8 @@ static bool audio_ports_get(const clap_plugin_t *plugin, uint32_t index, bool is
     memset(info, 0, sizeof(*info));
     info->id = index;
     snprintf(info->name, sizeof(info->name), "%s %u", is_input ? "in" : "out", index);
-    info->flags = is_input ? 0 : CLAP_AUDIO_PORT_IS_MAIN;
+    // the main input first (synth-in), then the auxiliary ones (synth-aux)
+    info->flags = !is_input || (index == 0 && synth->layout->main_input) ? CLAP_AUDIO_PORT_IS_MAIN : 0;
     info->channel_count = is_input ? 1 : synth->layout->out_channels;
     info->port_type = info->channel_count == 2 ? CLAP_PORT_STEREO : (info->channel_count == 1 ? CLAP_PORT_MONO : NULL);
     info->in_place_pair = CLAP_INVALID_ID;
@@ -664,6 +671,9 @@ static clap_process_status plugin_process(const clap_plugin_t *plugin, const cla
         }
         for (c = 0; c < out->channel_count; c++)
             out->data32[c][i] = synth->sounding ? sample(synth) : 0.0f;
+        if (synth->layout->main_input && process->audio_inputs_count && process->audio_inputs[0].channel_count)
+            for (c = 0; c < out->channel_count; c++)
+                out->data32[c][i] += process->audio_inputs[0].data32[0][i];
         if (synth->sounding)
             synth->age++;
         if (synth->layout->poly)

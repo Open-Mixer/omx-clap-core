@@ -115,7 +115,7 @@ enum
     N_RDF_TYPE, N_RDFS_RANGE, N_RDFS_LABEL, N_SYMBOL, N_MINIMUM, N_MAXIMUM, N_DEFAULT,
     N_ATOM_FLOAT, N_ATOM_DOUBLE, N_ATOM_INT, N_ATOM_LONG, N_ATOM_BOOL, N_ATOM_STRING, N_ATOM_PATH, N_MIDI_EVENT, N_TIME_POSITION,
     N_IS_SIDECHAIN, N_PG_GROUP, N_PG_SIDECHAIN_OF, N_PG_MAIN_INPUT, N_PG_MAIN_OUTPUT, N_NAME, N_LABEL, N_PSET_PRESET, N_APPLIES_TO, N_UNIT,
-    N_RANGE_STEPS, N_STATE_STATE, N_LL_MIDI, N_COUNT
+    N_RANGE_STEPS, N_STATE_STATE, N_LL_MIDI, N_INSTRUMENT, N_COUNT
 };
 
 static const char *const NODE_URIS[N_COUNT] =
@@ -146,6 +146,7 @@ static const char *const NODE_URIS[N_COUNT] =
     [N_PATCH_READABLE] = LV2_PATCH__readable,
     [N_PATCH_PARAMETER] = LV2_CORE_PREFIX "Parameter",
     [N_RDF_TYPE] = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+    [N_INSTRUMENT] = LV2_CORE__InstrumentPlugin,
     [N_RDFS_RANGE] = "http://www.w3.org/2000/01/rdf-schema#range",
     [N_RDFS_LABEL] = "http://www.w3.org/2000/01/rdf-schema#label",
     [N_SYMBOL] = LV2_CORE__symbol,
@@ -183,6 +184,7 @@ struct lv2_bundle
     LilvNode *node;
     unsigned refs;
     char **uris, **names;
+    unsigned char *instrument;              // per plugin: an lv2:InstrumentPlugin (lv2_bundle_instrument)
     uint32_t count;
     struct lv2_bundle *next;
 };
@@ -273,6 +275,7 @@ static void bundle_free(struct lv2_bundle *b)
     }
     free(b->uris);
     free(b->names);
+    free(b->instrument);
     if (b->node)
         L.lilv_node_free(b->node);
     free(b->dir);
@@ -292,7 +295,8 @@ static int bundle_list(struct lv2_bundle *b)
         return -1;
     b->uris = calloc(n, sizeof(*b->uris));
     b->names = calloc(n, sizeof(*b->names));
-    if (!b->uris || !b->names)
+    b->instrument = calloc(n, sizeof(*b->instrument));
+    if (!b->uris || !b->names || !b->instrument)
         return -1;
     for (it = L.lilv_plugins_begin(all); !L.lilv_plugins_is_end(all, it); it = L.lilv_plugins_next(all, it))
     {
@@ -306,6 +310,15 @@ static int bundle_list(struct lv2_bundle *b)
         b->names[b->count] = strdup(name ? L.lilv_node_as_string(name) : "");
         if (name)
             L.lilv_node_free(name);
+        // its class, as its data says it (a lv2:InstrumentPlugin, Pianoteq's and sfizz's: a synth, whatever audio
+        // input it also declares), read once here, where the descriptor that names it is made
+        {
+            LilvNodes *types = L.lilv_plugin_get_value(pl, g.node[N_RDF_TYPE]);
+
+            b->instrument[b->count] = types && L.lilv_nodes_contains(types, g.node[N_INSTRUMENT]);
+            if (types)
+                L.lilv_nodes_free(types);
+        }
         if (!b->uris[b->count] || !b->names[b->count])
             return -1;
         b->count++;
@@ -445,6 +458,11 @@ const char *lv2_bundle_uri(const struct lv2_bundle *b, uint32_t index)
 const char *lv2_bundle_name(const struct lv2_bundle *b, uint32_t index)
 {
     return b && index < b->count ? b->names[index] : NULL;
+}
+
+int lv2_bundle_instrument(const struct lv2_bundle *b, uint32_t index)
+{
+    return b && index < b->count && b->instrument[index];
 }
 
 
@@ -659,16 +677,16 @@ static uint32_t rsz_max(const LilvNodes *rsz, uint32_t min)
  * time:Position it also takes is forged into it); any other, up to LV2_CORE_ATOM_IN_PORTS, is fed an empty sequence at
  * every block, which the LV2 atom rules let a host do with a port it sends nothing to (LSP's in_ui, eq10q's, a GUI's
  * control port). An input that is no sequence, or one more, is refused with LV2_CODE_ATOM_IN: never the MIDI refusal,
- * since it takes no MIDI. An output is the patch output when it supports patch:Message and nothing else, and the first
- * one; any other is a notify output, up to LV2_CORE_NOTIFY_PORTS, given a buffer and discarded; one more is refused with
- * the MIDI refusal. */
+ * since it takes no MIDI. An output is the patch output when it supports patch:Message, whatever else it lists, and the
+ * first one: Sfizz's `automate` lists patch:Message and sfizz:OSCBlob, and its answer to a patch:Get of its file is
+ * written there (plugin-hostd#396); the reader takes only objects with a patch:property and a patch:value. Any other is a
+ * notify output, up to LV2_CORE_NOTIFY_PORTS, given a buffer and discarded; one more is refused with the MIDI refusal. */
 static const char *atom_port(struct lv2_plugin *p, const LilvPlugin *pl, const LilvPort *port, int input, uint32_t index)
 {
     LilvNodes *sup = L.lilv_port_get_value(pl, port, g.node[N_SUPPORTS]);
     LilvNodes *type = L.lilv_port_get_value(pl, port, g.node[N_BUFFER_TYPE]);
     LilvNodes *rsz = L.lilv_port_get_value(pl, port, g.node[N_RSZ_MIN]);
     const int patch = sup && L.lilv_nodes_contains(sup, g.node[N_PATCH_MESSAGE]);
-    const int patch_only = patch && nodes_count(sup) == 1;
     const int sequence = !type || nodes_count(type) == 0 || L.lilv_nodes_contains(type, g.node[N_SEQUENCE]);
     const int one_size = !rsz || nodes_count(rsz) <= 1;
     const char *refused = input ? LV2_CODE_ATOM_IN : LV2_CODE_MIDI_IN;
@@ -686,7 +704,7 @@ static const char *atom_port(struct lv2_plugin *p, const LilvPlugin *pl, const L
         p->atom_in[p->n_atom_in++] = index;
         p->atom_in_min = rsz_max(rsz, p->atom_in_min);
     }
-    else if (!input && patch_only && sequence && p->patch_out < 0 && one_size)
+    else if (!input && patch && sequence && p->patch_out < 0 && one_size)
     {
         refused = NULL;
         p->patch_out = (int32_t)index;

@@ -891,7 +891,30 @@ test-properties-sabotage: tests/clap_properties_test.c tests/clap_properties_tes
 	$(CC) $(LV2_FIXTURE_CFLAGS) -o build/props-sab-mappath/lv2/omx-property-fixture.lv2/omx-property-fixture.so build/props-sab-mappath/lv2_property_fixture.c -lm
 	! ./tests/clap_properties_test $(abspath build/props-sab-mappath/lv2) > build/props-sab-mappath/log 2>&1
 	grep -q '^FAIL the fresh instance plays at -12.00 dB' build/props-sab-mappath/log
-	@echo "properties sabotage: the dropped set, the silent registry and the path kept without mapPath each red"
+	@# plugin-hostd#396: a report read only from a patch:Set or patch:Put; a patch output only one that lists patch:Message
+	@# alone; no patch:Get of an asked property. Each leaves the #asked twin's value the host's write or never the plugin's
+	mkdir -p build/props-sab-verb build/props-sab-only build/props-sab-ask
+	sed -e 's|&& otype != in->urids.get$$|\&\& (otype == in->urids.set \|\| otype == in->urids.put)|' lv2/core/lv2_instance.c > build/props-sab-verb/lv2_instance.c
+	! cmp -s lv2/core/lv2_instance.c build/props-sab-verb/lv2_instance.c
+	$(PROPS_SAB_CC) -Ilv2/core -o build/props-sab-verb/test $< $(CORE_SRC) $(filter-out lv2/core/lv2_instance.c,$(LV2_CORE_SRC)) build/props-sab-verb/lv2_instance.c \
+	    $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
+	! ./build/props-sab-verb/test $(abspath build/lv2) > build/props-sab-verb/log 2>&1
+	grep -q '^FAIL asked: before the plugin read the file its value is not the host.s write' build/props-sab-verb/log
+	sed -e 's|^    else if (!input && patch && sequence && p->patch_out < 0 && one_size)$$|    else if (!input \&\& patch \&\& nodes_count(sup) == 1 \&\& sequence \&\& p->patch_out < 0 \&\& one_size)|' \
+	    lv2/core/lv2_world.c > build/props-sab-only/lv2_world.c
+	! cmp -s lv2/core/lv2_world.c build/props-sab-only/lv2_world.c
+	$(PROPS_SAB_CC) -Ilv2/core -o build/props-sab-only/test $< $(CORE_SRC) $(filter-out lv2/core/lv2_world.c,$(LV2_CORE_SRC)) build/props-sab-only/lv2_world.c \
+	    $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
+	! ./build/props-sab-only/test $(abspath build/lv2) > build/props-sab-only/log 2>&1
+	grep -q '^FAIL asked: the plugin answered the activate.s patch:Get on an output that lists more than patch:Message' build/props-sab-only/log
+	sed -e 's|^        if (!atomic_load_explicit(&in->texts\[j\].ask, memory_order_acquire) \|\| used + 24u + PATCH_PROP_BYTES > in->atom_cap)$$|        if (1)|' \
+	    lv2/core/lv2_instance.c > build/props-sab-ask/lv2_instance.c
+	! cmp -s lv2/core/lv2_instance.c build/props-sab-ask/lv2_instance.c
+	$(PROPS_SAB_CC) -Ilv2/core -o build/props-sab-ask/test $< $(CORE_SRC) $(filter-out lv2/core/lv2_instance.c,$(LV2_CORE_SRC)) build/props-sab-ask/lv2_instance.c \
+	    $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
+	! ./build/props-sab-ask/test $(abspath build/lv2) > build/props-sab-ask/log 2>&1
+	grep -q '^FAIL asked: once read, the plugin answers the path' build/props-sab-ask/log
+	@echo "properties sabotage: the dropped set, the silent registry, the path kept without mapPath, the report read from patch:Set alone, the patch output that lists patch:Message alone and the unasked property each red"
 
 tests/lv2_restart_race_tsan: tests/lv2_restart_race_test.c $(CORE_SRC) $(CORE_HEADERS) $(LV2_CORE_SRC) $(LV2_CLAP_SRC) $(LV2_HEADERS)
 	$(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
@@ -1726,6 +1749,11 @@ test-chain-identity: $(PROG) tests/jack_identity tests/jack_latency_probe tests/
 test-chain-host: $(PROG) tests/jack_identity tests/jack_latency_probe tests/fake.clap tests/fake_compressor.clap tests/fault-14.clap \
     build/lv2/omx-host-fixture.lv2/omx-host-fixture.so
 	./tests/chain_host_e2e.sh
+
+# an instrument heads a chain (#300): a synth then a gain in one client, the note measured at the chain's outputs, and the
+# refusals of an instrument after the head by name
+test-chain-instrument: $(PROG) tests/fake_synth.clap tests/fault-14.clap tests/jack_synth_probe tests/jack_meter_source
+	./tests/chain_instrument_e2e.sh
 
 # the chain's members walked by JACK's buffer-size callback while the control thread joins, frees, adds and lets go
 # of members, the host and the core built under ThreadSanitizer: g_chain_members orders every walk against every change,

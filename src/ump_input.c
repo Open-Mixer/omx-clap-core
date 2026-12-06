@@ -42,8 +42,10 @@
 #error "the UMP sequencer needs alsa-lib 1.2.10 or later"
 #endif
 
-/** the sequencer's ports the table holds; a port number past it is refused */
+/** the sequencer's ports the table holds: every port number there is */
 #define UMP_PORTS_MAX           256
+/* a sequencer port number is an unsigned char: every one indexes the table */
+_Static_assert(UMP_PORTS_MAX > (1u << (8 * sizeof(((snd_seq_addr_t *)0)->port))) - 1u, "a port the table cannot hold");
 
 static snd_seq_t *g_seq;
 static int g_queue = -1;
@@ -94,7 +96,7 @@ static void take(const snd_seq_ump_event_t *ev)
     uint32_t count;
     const int stamped = (ev->flags & SND_SEQ_TIME_STAMP_MASK) == SND_SEQ_TIME_STAMP_REAL;
 
-    if (!snd_seq_ev_is_ump(ev) || ev->dest.port >= UMP_PORTS_MAX)
+    if (!snd_seq_ev_is_ump(ev))
         return;                     // a sequencer notice (a subscription, a port of another client): not a note
     count = omx_clap_ump_words(ev->ump[0]);
     r.usecs = usecs_of(stamped ? (int64_t)ev->time.time.tv_sec * 1000000000 + ev->time.time.tv_nsec : 0, stamped);

@@ -1582,13 +1582,6 @@ static inline int omx_clap_rpn(struct omx_clap_note_ids *n, struct omx_clap_mpe_
 }
 
 /**
- * RT: a message of a channel of an MPE zone that MPE makes per note: pitch bend (TUNING, the member or master range of
- * that zone), channel pressure (PRESSURE, 0 to 1) and controller 74 (BRIGHTNESS, 0 to 1). On a member channel the
- * expression carries the id, channel and key of the newest note held there (the whole channel when none is). On a
- * master it goes to each note held on the member channels of its own zone, with that note's id, channel and key, and
- * the value is kept for the notes that start in the zone later (omx_clap_mpe_note_start). 1 when the message was taken.
- * omx_clap_mpe_in reads it from MIDI 1.0 bytes; omx_clap_mpe_apply below does the rest for either input.
- *
  * RT: the per-note half of omx_clap_mpe_in, for any resolution: `expression` (TUNING, PRESSURE or BRIGHTNESS) of a
  * message on `channel` with `unit` its value, -1 to 1 for TUNING (a bend's fraction of full scale, which the member or
  * master range of the zone turns into semitones) and 0 to 1 for the other two. The MIDI 1.0 input gives it 14 and 7
@@ -1634,6 +1627,15 @@ static inline int omx_clap_mpe_apply(struct omx_clap_stage *s, const struct omx_
     return 1;
 }
 
+/**
+ * RT: a message of a channel of an MPE zone that MPE makes per note: pitch bend (TUNING, the member or master range of
+ * that zone), channel pressure (PRESSURE, 0 to 1) and controller 74 (BRIGHTNESS, 0 to 1). On a member channel the
+ * expression carries the id, channel and key of the newest note held there (the whole channel when none is). On a
+ * master it goes to each note held on the member channels of its own zone, with that note's id, channel and key, and
+ * the value is kept for the notes that start in the zone later (omx_clap_mpe_note_start). 1 when the message was taken.
+ * It reads the MIDI 1.0 bytes `data` (`size` long, status `type`, on `channel`, at `time`): 14 and 7 bits; omx_clap_mpe_apply
+ * does the rest for either input.
+ */
 static inline int omx_clap_mpe_in(struct omx_clap_stage *s, const struct omx_clap_note_ids *n, struct omx_clap_mpe_zones *z,
                                   uint32_t time, uint8_t type, uint8_t channel, const uint8_t *data, size_t size)
 {
@@ -1855,12 +1857,16 @@ static inline void omx_clap_note_in(struct omx_clap_stage *s, uint32_t time, con
 /** A per-note pitch bend's full scale, in semitones either way: 48, MPE's member default. A per-note bend sensitivity a
  * device sends (a registered controller) is not read: the range stays 48 (an open question of plugin-hostd#363). */
 #define OMX_CLAP_UMP_NOTE_BEND_SEMITONES 48.0
-/** The registered per-note controllers read as CLAP note expressions: modulation as VIBRATO,
- * volume as VOLUME, pan as PAN, expression as EXPRESSION and sound controller 5 (brightness) as BRIGHTNESS. */
+/* The registered per-note controllers read as CLAP note expressions. */
+/** Registered per-note controller 1, modulation: read as VIBRATO. */
 #define OMX_CLAP_UMP_PNC_MODULATION     1u
+/** Registered per-note controller 7, volume: read as VOLUME. */
 #define OMX_CLAP_UMP_PNC_VOLUME         7u
+/** Registered per-note controller 10, pan: read as PAN. */
 #define OMX_CLAP_UMP_PNC_PAN            10u
+/** Registered per-note controller 11, expression: read as EXPRESSION. */
 #define OMX_CLAP_UMP_PNC_EXPRESSION     11u
+/** Registered per-note controller 74, sound controller 5 (brightness): read as BRIGHTNESS. */
 #define OMX_CLAP_UMP_PNC_BRIGHTNESS     74u
 
 /** The 32-bit words of a UMP whose first word is `w0`, by its message type: 1, 2, 3 or 4. */
@@ -1883,6 +1889,9 @@ static inline double omx_clap_ump_bend(uint32_t v)
     return ((double)v - 2147483648.0) / 2147483648.0;
 }
 
+/** omx_clap_midi1_from_midi2's own: one MIDI 1.0 message of `len` bytes appended to `out` and `sizes` (undefined after it) */
+#define OMX_CLAP_M1(s, d1, d2, len) (out[n][0] = (uint8_t)(s), out[n][1] = (uint8_t)(d1), out[n][2] = (uint8_t)(d2), sizes[n++] = (len))
+
 /**
  * A MIDI 2.0 channel voice message (UMP message type 4, `w` its two words) as the MIDI 1.0 messages the UMP
  * specification's default translation makes of it (the MIDI 2.0 to MIDI 1.0 direction), at most four of three bytes in `out`, the
@@ -1899,7 +1908,6 @@ static inline uint32_t omx_clap_midi1_from_midi2(const uint32_t w[2], uint8_t ou
     const uint8_t b2 = (uint8_t)((w[0] >> 8) & 0x7fu), b3 = (uint8_t)(w[0] & 0x7fu);
     uint32_t n = 0;
 
-#define OMX_CLAP_M1(s, d1, d2, len) (out[n][0] = (uint8_t)(s), out[n][1] = (uint8_t)(d1), out[n][2] = (uint8_t)(d2), sizes[n++] = (len))
     switch (status)
     {
     case 0x8:

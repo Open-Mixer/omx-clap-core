@@ -1858,9 +1858,11 @@ static inline void omx_clap_expand_constant(struct omx_clap_stage *s, uint32_t n
  */
 #if defined(OMX_CLAP_STAGE_TRAP_DEFINED)
 OMX_FAULT_TRAP_EXPORT int omx_clap_stage_process_trapped(struct omx_clap_stage *s, clap_process_status *status);
+/** whether the fault trap is linked: the stage then calls the plugin through omx_clap_stage_process_trapped */
 #define OMX_CLAP_STAGE_TRAP_LINKED 1
 #else
 OMX_FAULT_TRAP_EXPORT int omx_clap_stage_process_trapped(struct omx_clap_stage *s, clap_process_status *status) __attribute__((weak));
+/** whether the fault trap is linked: the stage then calls the plugin through omx_clap_stage_process_trapped */
 #define OMX_CLAP_STAGE_TRAP_LINKED (omx_clap_stage_process_trapped != NULL)
 #endif
 

@@ -1575,6 +1575,32 @@ static inline int omx_clap_rpn(struct omx_clap_note_ids *n, struct omx_clap_mpe_
 }
 
 /**
+ * RT: the MIDI 1.0 downgrade of an MPE zone for a MIDI-dialect input whose port does not declare MIDI_MPE (the engine
+ * instrument hosting spec §5.4, D14: "one merged channel, the standard downgrade"). The zones are read as a CLAP input
+ * reads them (omx_clap_rpn: the configuration message, RPN 0, and a zone the control thread asked for); a channel
+ * message of one of a zone's MEMBER channels is copied into `out` on that zone's master channel (1 for the lower zone,
+ * 16 for the upper), so a plugin that plays one channel hears every note of the zone, each member's bend, pressure and
+ * controllers channel-wide. The master's own messages and every channel outside the zones pass as they are.
+ * Pre: `n` and `z` bound to the input, `data` one channel message (status 0x80 to 0xef) of `size` 1 to 3 bytes.
+ * Post: 1 with `out` holding the merged message (`size` bytes, the data bytes unchanged), 0 when the message passes as it is.
+ */
+static inline int omx_clap_mpe_merge(struct omx_clap_note_ids *n, struct omx_clap_mpe_zones *z, const uint8_t *data,
+                                     size_t size, uint8_t out[3])
+{
+    const uint8_t type = data[0] & 0xf0, channel = data[0] & 0x0f;
+    uint32_t zi = 0;
+
+    if (type == 0xb0 && size == 3)
+        (void)omx_clap_rpn(n, z, channel, data[1], data[2]);   // tracked only: the plugin still gets the controller
+    if (omx_clap_mpe_role(z, channel, &zi) != 2)
+        return 0;
+    out[0] = (uint8_t)(type | (zi == 0 ? 0u : 15u));
+    out[1] = size > 1 ? data[1] : 0;
+    out[2] = size > 2 ? data[2] : 0;
+    return 1;
+}
+
+/**
  * RT: a message of a channel of an MPE zone that MPE makes per note: pitch bend (TUNING, the member or master range of
  * that zone), channel pressure (PRESSURE, 0 to 1) and controller 74 (BRIGHTNESS, 0 to 1). On a member channel the
  * expression carries the id, channel and key of the newest note held there (the whole channel when none is). On a
@@ -1673,6 +1699,8 @@ static inline void omx_clap_mpe_note_start(struct omx_clap_stage *s, const struc
  *    (controller 120) becomes CLAP_EVENT_NOTE_CHOKE and all notes off (123, and 124 to 127, which imply it)
  *    CLAP_EVENT_NOTE_OFF, both on every key of the channel (key -1). Anything still unmappable (another controller, a
  *    program change, a sysex) is counted, never silently dropped.
+ *  - A MIDI-dialect input whose port does not also declare MIDI_MPE, with note ids and zones: the MIDI 1.0 downgrade of
+ *    an MPE zone, a member channel's messages on the zone's master channel (omx_clap_mpe_merge).
  *  - A MIDI_MPE-dialect input: as the MIDI one; the plugin reads the MPE zone itself.
  *  - A MIDI2-dialect input (a port that declares MIDI 2.0 and neither CLAP nor MIDI, or prefers it): every channel
  *    message as the MIDI 2.0 channel voice message the UMP specification translates it to (omx_clap_midi2_from_midi1),
@@ -1753,7 +1781,15 @@ static inline void omx_clap_note_in_ids(struct omx_clap_stage *s, struct omx_cla
 
     if (s->note_dialect == CLAP_NOTE_DIALECT_MIDI || s->note_dialect == CLAP_NOTE_DIALECT_MIDI_MPE)
     {
-        omx_clap_midi_slot(s, time, data, size);     // MIDI_MPE: raw, the plugin reads the zone itself
+        uint8_t merged[3];
+
+        // MIDI with no MPE declared: a zone's members merged onto its master (omx_clap_mpe_merge); MIDI_MPE, or a MIDI
+        // port that also declares MIDI_MPE: raw, the plugin reads the zone itself
+        if (n && z && s->note_dialect == CLAP_NOTE_DIALECT_MIDI && !(s->note_dialects & CLAP_NOTE_DIALECT_MIDI_MPE) &&
+            omx_clap_mpe_merge(n, z, data, size, merged))
+            omx_clap_midi_slot(s, time, merged, size);
+        else
+            omx_clap_midi_slot(s, time, data, size);
         return;
     }
     if (s->note_dialect == CLAP_NOTE_DIALECT_MIDI2)

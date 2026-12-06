@@ -386,6 +386,17 @@ zone; a count of 0 ends it. The library's caller may set a zone itself
 `OMX_CLAP_MPE_UPPER` with `members` 0 ends that zone only;
 `OMX_CLAP_MPE_OFF` ends both).
 
+A port in the MIDI dialect that does not also declare MIDI MPE (an LV2
+instrument through the adapter, a CLAP that prefers MIDI and declares no
+MPE) gets the MIDI 1.0 downgrade of a zone: the zones are read as above, and
+every channel message of a member channel reaches the plugin on its zone's
+master channel (1 for the lower zone, 16 for the upper), so a plugin that
+plays one channel hears every note of the zone, each member's bend, pressure
+and controllers channel-wide (`omx_clap_mpe_merge`; `t_mpe_midi_downgrade`).
+The master's own messages, the configuration message and every channel
+outside the zones pass as they are. A port that declares MIDI MPE, in either
+dialect, gets every message raw and reads the zone itself.
+
 With both zones live the members share channels 2 to 15, so the zone just
 configured wins: the other zone keeps the channels left (14 minus the new
 zone's members, none when the new zone has 15) and ends when none are left.

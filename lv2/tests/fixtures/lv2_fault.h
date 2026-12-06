@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com> */
 /*
- * omx-fault.lv2 (lv2_fault.c): the in-process fault trap's positive control (omx-clap-core#319; the console's LV2
- * hosting path, openmixer docs/design/specs/2026-09-04-lv2-hosting-path.md section 5). A -20 dB stereo pad whose run()
- * faults on demand: its `fault` control port names the fault its next run() makes.
+ * omx-fault.lv2 (lv2_fault.c): the in-process fault trap's positive control (#319, src/fault_trap.h). A -20 dB stereo
+ * pad whose run() faults on demand: its `fault` control port names the fault its next run() makes.
  */
 #ifndef LV2_FAULT_H
 #define LV2_FAULT_H

@@ -60,6 +60,17 @@
 #define UMP_RING_BYTES          8192u
 /** the most words of one packet */
 #define UMP_WORDS_MAX           4u
+/** the packets a chain's head keeps of one cycle for the instruments its walk runs after it (a layer, #300); past that a
+ * packet reaches the head alone and counts in each layer's note_drops as a dropped note */
+#define UMP_CYCLE_PACKETS       256u
+
+/** One packet of a cycle, kept at the frame it played at: what a chain's head hands its layers. */
+struct ump_cycle_packet
+{
+    uint32_t frame;
+    uint32_t count;
+    uint32_t words[UMP_WORDS_MAX];
+};
 
 /** One packet in the ring: when it arrived, in JACK's clock (jack_get_time, microseconds), then its words (as many as
  * the record's size says). */

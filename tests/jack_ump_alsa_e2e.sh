@@ -131,5 +131,27 @@ for n in 0 1 2; do reply=$(send "remove $n"); [ "$reply" = "resp 0" ]; step $? "
 python3 -I "$here/ump_log_check.py" "$runtime/log" "$slack" 0,0,480,576,672,768,864,1440,1440 "${drops[0]}" "${drops[1]}" "${drops[2]}"
 step $? "what each plugin was handed, value for value and frame for frame"
 
+# a chain (#300): a member hears what its head hears, as with JACK MIDI it hears the head's midi_in, and never its own
+# sequencer port while it is a member. The MIDI 2.0 logger heads (3), the CLAP logger is its layer (4); the sequence is
+# played into both ports, so a layer that read its own port as well would log every event twice
+mkdir -p "$runtime/log1" && mv "$runtime/log"/*.log "$runtime/log1/"
+reply=$(send "add clap:$fixture#org.omx-clap-host.test.event-log-midi2 3"); [ "$reply" = "resp 3" ]; step $? "add the MIDI 2.0-dialect logger as 3 ($reply)"
+reply=$(send "add clap:$fixture#org.omx-clap-host.test.event-log 4"); [ "$reply" = "resp 4" ]; step $? "add the CLAP-dialect logger as 4 ($reply)"
+reply=$(send "chain 1 3 4"); [ "$reply" = "resp 0" ]; step $? "chain 1 3 4: the CLAP logger is the MIDI 2.0 logger's layer ($reply)"
+chain_addr=()
+for n in 3 4; do
+    reply=$(send "note_input $n")
+    case $reply in "resp 0 alsa-seq:"[0-9]*:[0-9]*) chain_addr+=("${reply#resp 0 alsa-seq:}") ;; esac
+done
+[ "${#chain_addr[@]}" -eq 2 ]; step $? "the head and its layer each name a sequencer port (${chain_addr[*]})"
+timeout 10 "$sender" "${chain_addr[@]}"; step $? "the virtual UMP device played its sequence into the head's port and the layer's"
+sleep 0.3
+drops_layer=$(send "note_drops 4")
+for n in 4 3; do reply=$(send "remove $n"); [ "$reply" = "resp 0" ]; step $? "remove $n writes its log ($reply)"; done
+# the MIDI-dialect logger played no part in the chain: its first log stands in, so the one check reads all three
+cp "$runtime/log1/event-log-midi.log" "$runtime/log/"
+python3 -I "$here/ump_log_check.py" "$runtime/log" "$slack" 0,0,480,576,672,768,864,1440,1440 "$drops_layer" "${drops[1]}" -
+step $? "the layer was handed what its head heard, once, value for value and frame for frame"
+
 [ "$failures" -eq 0 ] && echo "jack_ump_alsa_e2e: all passed" || echo "jack_ump_alsa_e2e: $failures failure(s)"
 [ "$failures" -eq 0 ]

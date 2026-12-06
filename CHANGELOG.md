@@ -50,6 +50,10 @@ Lines for the next release; the release moves them into debian/changelog and the
   `make test-jack-ump-pw` (PipeWire, frames exact) and `make test-jack-ump-alsa` (desk: jackd dummy, a virtual UMP
   device, frames within 1 of the schedule at 48 kHz): per-note bend +24 on its note id 480 frames after the note on,
   velocity 0xabcd and 32-bit values uncut, the MIDI dialect downgraded, MIDI 2.0 word for word.
+  In a chain (#300) a member hears its head's packets at the head's frames, and its own port is left unread while it is
+  one, as with JACK MIDI it hears the head's midi_in: `make test-jack-ump-alsa`'s chain arm, the sequence played into a
+  MIDI 2.0 head's port and its CLAP layer's, the layer logs every packet once at its frame; red with the layer fed
+  nothing (an empty log) and red with the layer reading its own port too (every event twice).
 - A modulation or a gesture is a record of its own kind (#287): the CLAP event type rides in the record's padding (0 a
   plain value) and the stage's event sink builds that event with the plugin's cookie, where the instance kept 512 tags
   (8 KB) to rewrite a value event when the plugin read it. `omx_clap_param_push_kind` and `omx_hosted_queue_push_typed`

@@ -511,6 +511,11 @@ a device is never played twice (plugin-hostd#363):
   so every packet is one period late and their spacing is kept to the frame
   (`src/ump_input.h`). The notes then go through the one layer above
   (`omx_clap_host_ump_in`). The note verbs still reach the instance as before.
+  In a chain a member hears its head's packets, as it would its head's
+  `midi_in` (docs/chain.md): the head keeps a cycle's packets
+  (`UMP_CYCLE_PACKETS`, 256; past that one reaches the head alone and counts
+  in each layer's `note_drops` as a dropped note), and a member's own port is
+  emptied unread while it is one.
 - `jack`: `midi_in` is made with PipeWire's raw UMP type (`32 bit raw UMP`),
   and each of its events is a UMP read through the same layer at its frame.
   jack2 has no such type: an add on it fails, and the host says why.

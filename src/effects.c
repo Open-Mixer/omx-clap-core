@@ -211,6 +211,9 @@ typedef struct EFFECT_T {
     struct omx_msgring ump_ring;            // --ump-input=alsa: the sequencer's reader thread -> audio thread, its packets
     void *ump_ring_buf;                     // its UMP_RING_BYTES, NULL with no sequencer port
     int ump_port;                           // the instance's port on the host's sequencer client, while ump_ring_buf is set
+    struct ump_cycle_packet *ump_cycle;     // --ump-input=alsa, a chain's head: this cycle's packets, for its layers (#300)
+    uint32_t ump_cycle_count;               // how many ump_cycle holds; the audio thread's alone
+    uint32_t ump_cycle_lost;                // this cycle's packets ump_cycle had no room for: they reached the head alone
     jack_port_t *midi_out_port;             // the plugin's note output, when it has one
     _Atomic uint32_t midi_out_full;         // messages midi_out had no room for
     struct omx_clap_instance *clap;
@@ -654,10 +657,37 @@ static uint64_t ump_clock(void)
     return (uint64_t)jack_get_time();
 }
 
-/* audio thread: one packet of the sequencer's ring into the instance, at its frame of the cycle */
+/* the chain's head whose walk this thread runs (NULL outside one). With --ump-input=alsa a member hears what the head
+ * hears, as with JACK MIDI it hears the head's midi_in (#300): the packets the head kept this cycle (ump_cycle), never
+ * its own sequencer port while it is a member */
+static __thread effect_t *t_chain_head;
+
+/* audio thread: one packet of the sequencer's ring into the instance, at its frame of the cycle; a chain's head keeps it
+ * for its members too. No allocation, no lock */
 static void ump_in(void *ctx, uint32_t frame, const uint32_t *words, size_t count)
 {
-    omx_clap_host_ump_in((struct omx_clap_instance *)ctx, frame, words, count);
+    effect_t *effect = ctx;
+
+    omx_clap_host_ump_in(effect->clap, frame, words, count);
+    if (t_chain_head == effect && effect->ump_cycle && count <= UMP_WORDS_MAX)
+    {
+        if (effect->ump_cycle_count < UMP_CYCLE_PACKETS)
+        {
+            struct ump_cycle_packet *p = &effect->ump_cycle[effect->ump_cycle_count++];
+
+            p->frame = frame;
+            p->count = (uint32_t)count;
+            memcpy(p->words, words, count * sizeof(uint32_t));
+        }
+        else
+            effect->ump_cycle_lost++;
+    }
+}
+
+/* audio thread: a packet of a member's own sequencer port, which it does not read while it is a member (ump_in) */
+static void ump_unread(void *ctx, uint32_t frame, const uint32_t *words, size_t count)
+{
+    (void)ctx, (void)frame, (void)words, (void)count;
 }
 
 /* what an instrument of a chain is handed as its main input (#300): silence, never the walk, as Zynthian links no audio
@@ -712,13 +742,29 @@ static void process_gated(effect_t *effect, const float *const *inputs, float *c
     if (open && effect->ump_ring_buf && effect->jack_client)
     {
         // --ump-input=alsa: the packets the sequencer's reader dated, each on the frame of this cycle it falls on, one
-        // period late so their spacing is kept (ump_input_place); one not yet due waits for the next cycle
+        // period late so their spacing is kept (ump_input_place); one not yet due waits for the next cycle. A member
+        // empties its port unread: it hears the head's, as a member's midi_in goes with its client
         jack_nframes_t cycle_frames;
         jack_time_t cycle_usecs, next_usecs;
         float period_usecs;
 
         if (jack_get_cycle_times(effect->jack_client, &cycle_frames, &cycle_usecs, &next_usecs, &period_usecs) == 0)
-            ump_input_drain(&effect->ump_ring, cycle_frames, cycle_usecs, next_usecs, nframes, ump_in, effect->clap);
+            ump_input_drain(&effect->ump_ring, cycle_frames, cycle_usecs, next_usecs, nframes,
+                            t_chain_head && t_chain_head != effect ? ump_unread : ump_in, effect);
+    }
+    if (open && t_chain_head && t_chain_head != effect && t_chain_head->ump_cycle && effect->clap->note_inputs
+        && chain_source(effect))
+    {
+        // an instrument the walk runs after its head (a layer, #300) with --ump-input=alsa: the packets the head heard,
+        // at the frames it heard them, as it would hear the head's midi_in
+        const effect_t *head = t_chain_head;
+        uint32_t i;
+
+        for (i = 0; i < head->ump_cycle_count; i++)
+            omx_clap_host_ump_in(effect->clap, head->ump_cycle[i].frame, head->ump_cycle[i].words, head->ump_cycle[i].count);
+        // what the head kept no room for is this layer's dropped notes, as note_drops counts a full block's
+        if (head->ump_cycle_lost)
+            atomic_fetch_add_explicit(&effect->clap->stage.notes_dropped, head->ump_cycle_lost, memory_order_relaxed);
     }
     // its own midi_in, or, an instrument a chain runs after its head (#300, a layer), the chain's: the head's midi_in,
     // which the head's cycle names for the members it runs (t_chain_notes)
@@ -845,9 +891,12 @@ static int process(jack_nframes_t nframes, void *arg)
         for (c = effect->out_ports; c < n_out; c++)
             outputs[c] = jack_port_get_buffer(effect->output_ports[c], nframes);
         t_chain_notes = effect->midi_port ? jack_port_get_buffer(effect->midi_port, nframes) : NULL;
+        effect->ump_cycle_count = effect->ump_cycle_lost = 0;
+        t_chain_head = effect;
         omx_clap_chain_process_ports(chain->walk, inputs, effect->in_ports, outputs, n_out > effect->out_ports ? n_out : effect->out_ports,
                                      nframes);
         t_chain_notes = NULL;
+        t_chain_head = NULL;
     }
     else
         chain_stage(effect, inputs, outputs, nframes);
@@ -1283,6 +1332,7 @@ static void instance_free(effect_t *effect)
     if (effect->ump_ring_buf)
         ump_input_port_close(effect->ump_port);
     free(effect->ump_ring_buf);
+    free(effect->ump_cycle);
     effect_client_set(effect, NULL);
     memset(effect, 0, sizeof(effect_t));
 }
@@ -3419,13 +3469,16 @@ int effects_add(const char *uri, int instance, const char *client_name)
             error = ERR_MEMORY_ALLOCATION;
             goto error;
         }
-        // --ump-input=alsa: the notes come from a sequencer port of the instance's own, a member's too, whatever client
-        // runs its cycle; the ring is bound before the port exists, so the reader never finds a port without one
-        if (g_ump_input == UMP_INPUT_ALSA)
+        // --ump-input=alsa: the notes come from a sequencer port of the instance's own, where JACK MIDI would register
+        // its midi_in: an instance added into a chain has none and hears the head's packets, as it would its midi_in
+        // (#300). The ring is bound before the port exists, so the reader never finds a port without one; the cycle's
+        // packets are kept for the layers should the instance head a chain
+        if (g_ump_input == UMP_INPUT_ALSA && !chain)
         {
             void *buf = malloc(UMP_RING_BYTES);
 
-            if (!buf || omx_msgring_init(&effect->ump_ring, buf, UMP_RING_BYTES) != 0)
+            effect->ump_cycle = calloc(UMP_CYCLE_PACKETS, sizeof(*effect->ump_cycle));
+            if (!buf || !effect->ump_cycle || omx_msgring_init(&effect->ump_ring, buf, UMP_RING_BYTES) != 0)
             {
                 free(buf);
                 error = ERR_MEMORY_ALLOCATION;

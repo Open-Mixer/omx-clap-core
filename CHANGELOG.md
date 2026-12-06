@@ -4,6 +4,17 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- omx-clap-host's note trace (#322): with `OMX_CLAP_NOTE_TRACE` naming a file, every event a plugin with a note
+  input is handed is written there, one line each (omx-clap-host(1), ENVIRONMENT), so a proof reads which note id an
+  expression reached. `make test-jack-mpe` (a private JACK2 on the dummy driver, desk only): an MPE lower zone, A3 on
+  channel 2 and F4 on channel 3 bent one semitone apart; at 48, 96 and 192 kHz synth-poly reads TUNING -1.001953 and
+  +1.001953 on the two note ids, BRIGHTNESS and PRESSURE 0.787402 on theirs; Surge XT 1.3.4 the same expressions and
+  220.00 -> 207.65 Hz, 349.24 -> 370.04 Hz; synth-midi and Pianoteq 9 (LV2) the merged channel; synth-mpe the zone raw.
+- An MPE zone reaches a MIDI-dialect plugin that declares no MPE as MIDI 1.0's downgrade, one merged channel (openmixer
+  engine instrument hosting §5.4, D14): a member channel's notes, bend, pressure and controllers arrive on the zone's
+  master channel (`omx_clap_mpe_merge`), where they arrived each on its own channel, which a one-channel plugin never
+  heard. A port that declares MIDI MPE still gets every message raw. `t_mpe_midi_downgrade` (red before, eight checks);
+  sabotage: the MIDI_MPE guard dropped reds "MIDI with MIDI_MPE declared".
 - `patch_get` of a file or text property answers the value the plugin holds, not the host's last write
   (plugin-hostd#396): omx-clap-host asks the plugin (a `patch:Get` naming the property, `omx_clap_lv2_patch_text_ask`)
   and waits for its answer, up to 200 ms. The adapter reads Sfizz's answer at last: its `automate` output lists

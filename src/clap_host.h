@@ -1533,6 +1533,13 @@ static inline void omx_clap_host_note_in(struct omx_clap_instance *in, uint32_t 
     omx_clap_note_in_ids(&in->stage, in->note_ids, &in->mpe_zones, time, data, size);
 }
 
+/** RT, ahead of the block it belongs to: one Universal MIDI Packet of the instance's note input at frame `time`,
+ * `count` 32-bit words, through the same layer, note ids and MPE zones as omx_clap_host_note_in (omx_clap_ump_in_ids). */
+static inline void omx_clap_host_ump_in(struct omx_clap_instance *in, uint32_t time, const uint32_t *words, size_t count)
+{
+    omx_clap_ump_in_ids(&in->stage, in->note_ids, &in->mpe_zones, time, words, count);
+}
+
 /** RT right after omx_clap_host_run, in the same cycle, or one other thread that is the ring's only reader: take up to
  * `capacity` of the notes and MIDI the plugin sent out on its first note output, oldest first, each as its MIDI message
  * with its frame in its block and since activate (omx_clap_note_out_take). The ring holds OMX_CLAP_NOTE_OUT_DEPTH

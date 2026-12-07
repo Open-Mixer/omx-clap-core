@@ -396,7 +396,7 @@ static const LV2_Descriptor order_descriptor = {
 };
 
 static const LV2_Descriptor pianoteq_named_descriptor = {
-    "https://www.modartt.com/lv2/PianoteqTest", instantiate, connect_port, NULL, run, NULL, cleanup, NULL,
+    "urn:openmixer:test:patch-fixture#layout", instantiate, connect_port, NULL, run, NULL, cleanup, NULL,
 };
 
 LV2_SYMBOL_EXPORT const LV2_Descriptor *lv2_descriptor(uint32_t index)

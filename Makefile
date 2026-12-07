@@ -417,14 +417,6 @@ test-clap-inventory:
 inventory-check:
 	python3 tools/clap_inventory.py --check
 
-# Zynthian's Pianoteq table (lv2/core/lv2_param_order_pianoteq.h) is generated from zynthian-ui's pt_ctrl_map at the commit
-# its header pins: param-order-check regenerates it and fails on any difference; param-order moves the pin to tomita's tip
-.PHONY: param-order param-order-check
-param-order:
-	python3 -I tools/gen-pianoteq-order.py --update
-param-order-check:
-	python3 -I tools/gen-pianoteq-order.py --check
-
 .PHONY: test-fields
 # omx-clap-scan --fields reads the scan domain at start-up; a test harness points it at this tree's contract.d (OMX_CONTRACT_PATH, a ':' list)
 test-fields: export OMX_CONTRACT_PATH = $(abspath contract.d)
@@ -1994,14 +1986,21 @@ test-fault-trap-sabotage: lv2/tests/lv2_fault_trap_test.c src/fault_trap.c $(COR
 	done
 
 # lv2/clap: the CLAP face of the adapter, and the arms whose body is libomx-clap's run through it
-# lv2_patch_order's out-of-memory path: each allocation failing in turn answers -1 and leaks nothing (lv2_param_order.h)
-lv2/tests/lv2_param_order_test: lv2/tests/lv2_param_order_test.c lv2/core/lv2_param_order.h lv2/core/lv2_param_order_pianoteq.h lv2/core/lv2_core.h
+# lv2_param_order's out-of-memory path: its allocation failing answers -1 and leaks nothing (lv2_param_order.h)
+lv2/tests/lv2_param_order_test: lv2/tests/lv2_param_order_test.c lv2/core/lv2_param_order.h lv2/core/lv2_core.h
 	$(CC) -Isrc -Ilv2/core -DOMX_ABI_LV2 $(LV2_CFLAGS) $(CFLAGS) -Werror -o $@ lv2/tests/lv2_param_order_test.c
 .PHONY: test-lv2-param-order
 test-lv2-param-order: lv2/tests/lv2_param_order_test
 	./lv2/tests/lv2_param_order_test
 
-test-lv2-clap: lv2/tests/lv2_clap_test $(LV2_BUNDLES) $(LV2_HINTS_BUNDLES)
+# the layout twin's layout bundle: data only, no binary; its priorities join the plugin's own data through
+# rdfs:seeAlso, the way a layout bundle beside a real Pianoteq does (lv2_param_order.h)
+LV2_LAYOUT_BUNDLES = build/lv2/omx-param-layout.lv2/manifest.ttl
+build/lv2/omx-param-layout.lv2/manifest.ttl: $(wildcard $(LV2_FIXTURE_DIR)/omx-param-layout.lv2/*.ttl)
+	@mkdir -p $(@D)
+	cp $(LV2_FIXTURE_DIR)/omx-param-layout.lv2/*.ttl $(@D)/
+
+test-lv2-clap: lv2/tests/lv2_clap_test $(LV2_BUNDLES) $(LV2_HINTS_BUNDLES) $(LV2_LAYOUT_BUNDLES)
 	./lv2/tests/lv2_clap_test build/lv2
 
 # each guard of the no-copy adapter broken in a copy of the sources, tests/lv2_direct_sabotage.sh

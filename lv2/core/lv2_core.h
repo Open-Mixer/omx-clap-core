@@ -186,9 +186,8 @@ struct lv2_scale_point
  * Zynthian reads them. A control port and a numeric patch parameter carry the same. */
 struct lv2_order_meta
 {
-    char *group;                    // the page it is listed on: its pg:group's lv2:name, else rdfs:label, else symbol;
-                                    // for a Pianoteq parameter Zynthian's own list names, that page; NULL: no group
-    char *group_symbol;             // the pg:group's lv2:symbol, NULL: none
+    char *group;                    // the page it is listed on: its pg:group's lv2:name, else rdfs:label, else lv2:symbol;
+                                    // NULL: no group
     int32_t prio, gprio;            // lv2:displayPriority of the parameter and of its group, 0 when absent
 };
 

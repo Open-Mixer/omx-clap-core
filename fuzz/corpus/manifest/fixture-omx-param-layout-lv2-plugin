@@ -1,0 +1,8 @@
+#http://lv2plug.in/ns/lv2core#Plugin# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+# A layout bundle, in the shape of a real one beside a plugin whose own TTL gives no priorities (Pianoteq's): it names
+# the plugin's URI with rdfs:seeAlso and never `a lv2:Plugin` (lilv takes a second plugin declaration for another
+# version and drops one of the bundles), so its data joins the plugin's own and the plugin's files are not touched.
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<urn:openmixer:test:patch-fixture#layout> rdfs:seeAlso <layout.ttl> .

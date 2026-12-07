@@ -25,7 +25,7 @@
     lv2:binary <omx-patch-fixture.so> ;
     rdfs:seeAlso <omx-patch-fixture.ttl> .
 
-<https://www.modartt.com/lv2/PianoteqTest>
+<urn:openmixer:test:patch-fixture#layout>
     a lv2:Plugin ;
     lv2:binary <omx-patch-fixture.so> ;
     rdfs:seeAlso <omx-patch-fixture.ttl> .

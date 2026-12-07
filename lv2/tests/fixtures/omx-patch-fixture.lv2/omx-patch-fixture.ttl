@@ -170,10 +170,9 @@ ord:epsilon a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Epsilon" ; pg:
         lv2:minimum 0.0 ; lv2:maximum 1.0 ; lv2:default 0.5
     ] .
 
-# The Pianoteq-named twin: a plugin URI Zynthian's Pianoteq list applies to, with parameters named as Pianoteq 9's are
-# (the end of the URI), three of them not in that list. Declared in the URIs' alphabetical order, which is neither the
-# table's nor the group order.
-@prefix pt:    <https://www.modartt.com/lv2/PianoteqTest:> .
+# The layout twin: a plugin whose own TTL gives its parameters groups but no priorities, as Pianoteq 9's does; the layout
+# bundle omx-param-layout.lv2 beside it adds them. Declared in the URIs' alphabetical order, which is not the layout's.
+@prefix pt:    <urn:openmixer:test:patch-fixture-layout#> .
 
 pt:paramgroup_main    a pg:Group ; lv2:symbol "paramgroup_main"    ; lv2:name "Main" .
 pt:paramgroup_tuning  a pg:Group ; lv2:symbol "paramgroup_tuning"  ; lv2:name "Tuning" .
@@ -199,9 +198,9 @@ pt:unison_width a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Unison Wid
 pt:volume a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Volume" ; pg:group pt:paramgroup_main ;
     lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
 
-<https://www.modartt.com/lv2/PianoteqTest>
+<urn:openmixer:test:patch-fixture#layout>
     a lv2:Plugin ;
-    doap:name "openmixer patch fixture (Pianoteq-named twin)" ;
+    doap:name "openmixer patch fixture (layout twin)" ;
     lv2:requiredFeature urid:map ;
     patch:writable pt:condition , pt:impedance , pt:morphing , pt:reverb_pre_delay , pt:smear , pt:sustain_pedal ,
                    pt:unison_width , pt:volume ;

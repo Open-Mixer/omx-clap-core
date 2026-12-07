@@ -809,17 +809,16 @@ static int node_text_cmp(const void *a, const void *b)
 }
 
 /* The page and the group priority of a parameter whose pg:group is `group`, read the way Zynthian reads them
- * (zynthian_lv2.py): the group's lv2:name, else rdfs:label, else lv2:symbol; its lv2:symbol; its lv2:displayPriority. */
+ * (zynthian_lv2.py): the group's lv2:name, else rdfs:label, else lv2:symbol; its lv2:displayPriority. */
 static void group_meta_read(const LilvNode *group, struct lv2_order_meta *m)
 {
     float v = 0.0f;
 
-    m->group_symbol = world_string(group, N_SYMBOL);
     m->group = world_string(group, N_NAME);
     if (!m->group)
         m->group = world_string(group, N_RDFS_LABEL);
-    if (!m->group && m->group_symbol)
-        m->group = strdup(m->group_symbol);
+    if (!m->group)
+        m->group = world_string(group, N_SYMBOL);
     if (world_float(group, N_DISPLAY_PRIORITY, &v))
         m->gprio = (int32_t)v;
 }
@@ -1629,7 +1628,7 @@ static const char *read_ports(struct lv2_plugin *p, const LilvPlugin *pl)
     // the listing order of the control ports and the numeric patch parameters together (lv2_param_order.h)
     p->param_list = calloc(p->n_controls + p->n_patches ? p->n_controls + p->n_patches : 1u, sizeof(*p->param_list));
     if (!p->param_list
-        || lv2_param_order(p->uri, p->controls, p->n_controls, p->patches, p->n_patches, p->param_list) != 0)
+        || lv2_param_order(p->controls, p->n_controls, p->patches, p->n_patches, p->param_list) != 0)
         return LV2_CODE_NO_REALISATION;
     return NULL;
 }
@@ -1832,7 +1831,6 @@ void lv2_plugin_close(struct lv2_plugin *p)
         free(p->controls[k].name);
         free(p->controls[k].unit);
         free(p->controls[k].order.group);
-        free(p->controls[k].order.group_symbol);
     }
     free(p->controls);
     for (k = 0; p->patches && k < p->n_patches; k++)
@@ -1841,7 +1839,6 @@ void lv2_plugin_close(struct lv2_plugin *p)
         free(p->patches[k].symbol);
         free(p->patches[k].name);
         free(p->patches[k].order.group);
-        free(p->patches[k].order.group_symbol);
     }
     free(p->patches);
     free(p->param_list);
@@ -2009,6 +2006,11 @@ struct lv2_plugin *lv2_plugin_open(struct lv2_bundle *bundle, const char *uri, c
     pl = L.lilv_plugins_get_by_uri(L.lilv_world_get_all_plugins(g.world), p->uri_node);
     p->lilv_plugin = (void *)pl;
     refusal = !pl || !L.lilv_node_equals(L.lilv_plugin_get_bundle_uri(pl), bundle->node) ? LV2_CODE_NO_REALISATION : NULL;
+    // every file a loaded manifest names for this URI (rdfs:seeAlso), a data bundle's too: lilv takes a plugin's files
+    // when its own bundle loads, so a layout bundle loaded after it (lv2_world_load_data) would otherwise never be read.
+    // A file read already is not read again
+    if (!refusal)
+        L.lilv_world_load_resource(g.world, p->uri_node);
     // before the ports are read: a port class whose host feature is not offered names that, whatever the reader makes
     // of the port
     if (!refusal)

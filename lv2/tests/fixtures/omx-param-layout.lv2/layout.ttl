@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+# The listing order, as lv2:displayPriority on the plugin's own parameters, highest first, so any LV2 host that reads
+# the priorities lists them in that order. The pages stay the plugin's groups.
+@prefix lv2: <http://lv2plug.in/ns/lv2core#> .
+@prefix pt:  <urn:openmixer:test:patch-fixture-layout#> .
+
+pt:volume           lv2:displayPriority 108 .
+pt:condition        lv2:displayPriority 107 .
+pt:sustain_pedal    lv2:displayPriority 106 .
+pt:reverb_pre_delay lv2:displayPriority 105 .
+pt:morphing         lv2:displayPriority 104 .
+pt:unison_width     lv2:displayPriority 103 .
+pt:impedance        lv2:displayPriority 102 .
+pt:smear            lv2:displayPriority 101 .

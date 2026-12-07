@@ -417,6 +417,14 @@ test-clap-inventory:
 inventory-check:
 	python3 tools/clap_inventory.py --check
 
+# Zynthian's Pianoteq table (lv2/core/lv2_param_order_pianoteq.h) is generated from zynthian-ui's pt_ctrl_map at the commit
+# its header pins: param-order-check regenerates it and fails on any difference; param-order moves the pin to tomita's tip
+.PHONY: param-order param-order-check
+param-order:
+	python3 -I tools/gen-pianoteq-order.py --update
+param-order-check:
+	python3 -I tools/gen-pianoteq-order.py --check
+
 .PHONY: test-fields
 # omx-clap-scan --fields reads the scan domain at start-up; a test harness points it at this tree's contract.d (OMX_CONTRACT_PATH, a ':' list)
 test-fields: export OMX_CONTRACT_PATH = $(abspath contract.d)

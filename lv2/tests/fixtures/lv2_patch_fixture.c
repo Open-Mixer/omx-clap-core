@@ -396,11 +396,15 @@ static const LV2_Descriptor order_descriptor = {
 };
 
 static const LV2_Descriptor pianoteq_named_descriptor = {
-    "urn:openmixer:test:patch-fixture#layout", instantiate, connect_port, NULL, run, NULL, cleanup, NULL,
+    "https://www.modartt.com/lv2/Pianoteq9", instantiate, connect_port, NULL, run, NULL, cleanup, NULL,
+};
+static const LV2_Descriptor pianoteq_plain_descriptor = {
+    "https://www.modartt.com/lv2/Pianoteq9Plain", instantiate, connect_port, NULL, run, NULL, cleanup, NULL,
 };
 
 LV2_SYMBOL_EXPORT const LV2_Descriptor *lv2_descriptor(uint32_t index)
 {
     return index == 0 ? &descriptor : index == 1 ? &midi_descriptor : index == 2 ? &synth_descriptor
-           : index == 3 ? &order_descriptor : index == 4 ? &pianoteq_named_descriptor : NULL;
+           : index == 3 ? &order_descriptor : index == 4 ? &pianoteq_named_descriptor
+           : index == 5 ? &pianoteq_plain_descriptor : NULL;
 }

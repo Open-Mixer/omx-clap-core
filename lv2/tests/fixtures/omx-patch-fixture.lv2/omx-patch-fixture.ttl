@@ -170,22 +170,29 @@ ord:epsilon a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Epsilon" ; pg:
         lv2:minimum 0.0 ; lv2:maximum 1.0 ; lv2:default 0.5
     ] .
 
-# The layout twin: a plugin whose own TTL gives its parameters groups but no priorities, as Pianoteq 9's does; the layout
-# bundle omx-param-layout.lv2 beside it adds them. Declared in the URIs' alphabetical order, which is not the layout's.
-@prefix pt:    <urn:openmixer:test:patch-fixture-layout#> .
+# Two Pianoteq-shaped plugins: parameters named, grouped and declared as Pianoteq 9's dsp.ttl does (no
+# lv2:displayPriority), in the URIs' alphabetical order. The first has Pianoteq 9's own URI, which the layout bundle
+# (zynthian-pianoteq-layout.lv2, a copy of the file zynthian-sys installs) names: loaded as data, it gives the
+# parameters their priorities. The second is the same plugin under a URI no bundle names: what the generic rule makes of
+# it without that data.
+@prefix pt: <https://www.modartt.com/lv2/Pianoteq9:> .
 
-pt:paramgroup_main    a pg:Group ; lv2:symbol "paramgroup_main"    ; lv2:name "Main" .
-pt:paramgroup_tuning  a pg:Group ; lv2:symbol "paramgroup_tuning"  ; lv2:name "Tuning" .
-pt:paramgroup_design  a pg:Group ; lv2:symbol "paramgroup_design"  ; lv2:name "Design" .
-pt:paramgroup_notefx  a pg:Group ; lv2:symbol "paramgroup_notefx"  ; lv2:name "Note effects" .
-pt:paramgroup_pedals  a pg:Group ; lv2:symbol "paramgroup_pedals"  ; lv2:name "Pedals" .
-pt:paramgroup_reverb  a pg:Group ; lv2:symbol "paramgroup_reverb"  ; lv2:name "Reverb" .
+pt:paramgroup_main a pg:Group ; lv2:symbol "paramgroup_main" ; lv2:name "Main" .
+pt:paramgroup_tuning a pg:Group ; lv2:symbol "paramgroup_tuning" ; lv2:name "Tuning" .
+pt:paramgroup_design a pg:Group ; lv2:symbol "paramgroup_design" ; lv2:name "Design" .
+pt:paramgroup_notefx a pg:Group ; lv2:symbol "paramgroup_notefx" ; lv2:name "Note effects" .
+pt:paramgroup_pedals a pg:Group ; lv2:symbol "paramgroup_pedals" ; lv2:name "Pedals" .
+pt:paramgroup_reverb a pg:Group ; lv2:symbol "paramgroup_reverb" ; lv2:name "Reverb" .
 
 pt:condition a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Condition" ; pg:group pt:paramgroup_main ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+pt:dynamics a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Dynamics" ; pg:group pt:paramgroup_main ;
     lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
 pt:impedance a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Impedance" ; pg:group pt:paramgroup_design ;
     lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
 pt:morphing a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Morphing" ; pg:group pt:paramgroup_main ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+pt:post_effect_gain a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Post Effect Gain" ; pg:group pt:paramgroup_main ;
     lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
 pt:reverb_pre_delay a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Reverb Pre-delay" ; pg:group pt:paramgroup_reverb ;
     lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
@@ -198,12 +205,76 @@ pt:unison_width a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Unison Wid
 pt:volume a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Volume" ; pg:group pt:paramgroup_main ;
     lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
 
-<urn:openmixer:test:patch-fixture#layout>
+<https://www.modartt.com/lv2/Pianoteq9>
     a lv2:Plugin ;
-    doap:name "openmixer patch fixture (layout twin)" ;
+    doap:name "openmixer patch fixture (Pianoteq-shaped)" ;
     lv2:requiredFeature urid:map ;
-    patch:writable pt:condition , pt:impedance , pt:morphing , pt:reverb_pre_delay , pt:smear , pt:sustain_pedal ,
-                   pt:unison_width , pt:volume ;
+    patch:writable pt:condition ,
+                   pt:dynamics ,
+                   pt:impedance ,
+                   pt:morphing ,
+                   pt:post_effect_gain ,
+                   pt:reverb_pre_delay ,
+                   pt:smear ,
+                   pt:sustain_pedal ,
+                   pt:unison_width ,
+                   pt:volume ;
+    lv2:port [
+        a lv2:AudioPort , lv2:InputPort ; lv2:index 0 ; lv2:symbol "in" ; lv2:name "In"
+    ] , [
+        a lv2:AudioPort , lv2:OutputPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out"
+    ] , [
+        a atom:AtomPort , lv2:InputPort ; atom:bufferType atom:Sequence ; atom:supports patch:Message ;
+        lv2:index 2 ; lv2:symbol "patch_in" ; lv2:name "Patch in"
+    ] , [
+        a atom:AtomPort , lv2:OutputPort ; atom:bufferType atom:Sequence ; atom:supports patch:Message ;
+        lv2:index 3 ; lv2:symbol "patch_out" ; lv2:name "Patch out"
+    ] .
+
+@prefix ptp: <https://www.modartt.com/lv2/Pianoteq9Plain:> .
+
+ptp:paramgroup_main a pg:Group ; lv2:symbol "paramgroup_main" ; lv2:name "Main" .
+ptp:paramgroup_tuning a pg:Group ; lv2:symbol "paramgroup_tuning" ; lv2:name "Tuning" .
+ptp:paramgroup_design a pg:Group ; lv2:symbol "paramgroup_design" ; lv2:name "Design" .
+ptp:paramgroup_notefx a pg:Group ; lv2:symbol "paramgroup_notefx" ; lv2:name "Note effects" .
+ptp:paramgroup_pedals a pg:Group ; lv2:symbol "paramgroup_pedals" ; lv2:name "Pedals" .
+ptp:paramgroup_reverb a pg:Group ; lv2:symbol "paramgroup_reverb" ; lv2:name "Reverb" .
+
+ptp:condition a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Condition" ; pg:group ptp:paramgroup_main ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+ptp:dynamics a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Dynamics" ; pg:group ptp:paramgroup_main ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+ptp:impedance a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Impedance" ; pg:group ptp:paramgroup_design ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+ptp:morphing a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Morphing" ; pg:group ptp:paramgroup_main ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+ptp:post_effect_gain a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Post Effect Gain" ; pg:group ptp:paramgroup_main ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+ptp:reverb_pre_delay a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Reverb Pre-delay" ; pg:group ptp:paramgroup_reverb ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+ptp:smear a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Smear" ; pg:group ptp:paramgroup_notefx ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+ptp:sustain_pedal a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Sustain Pedal" ; pg:group ptp:paramgroup_pedals ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+ptp:unison_width a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Unison Width" ; pg:group ptp:paramgroup_tuning ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+ptp:volume a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Volume" ; pg:group ptp:paramgroup_main ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+
+<https://www.modartt.com/lv2/Pianoteq9Plain>
+    a lv2:Plugin ;
+    doap:name "openmixer patch fixture (Pianoteq-shaped, no layout bundle)" ;
+    lv2:requiredFeature urid:map ;
+    patch:writable ptp:condition ,
+                   ptp:dynamics ,
+                   ptp:impedance ,
+                   ptp:morphing ,
+                   ptp:post_effect_gain ,
+                   ptp:reverb_pre_delay ,
+                   ptp:smear ,
+                   ptp:sustain_pedal ,
+                   ptp:unison_width ,
+                   ptp:volume ;
     lv2:port [
         a lv2:AudioPort , lv2:InputPort ; lv2:index 0 ; lv2:symbol "in" ; lv2:name "In"
     ] , [

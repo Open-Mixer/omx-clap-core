@@ -1993,12 +1993,12 @@ lv2/tests/lv2_param_order_test: lv2/tests/lv2_param_order_test.c lv2/core/lv2_pa
 test-lv2-param-order: lv2/tests/lv2_param_order_test
 	./lv2/tests/lv2_param_order_test
 
-# the layout twin's layout bundle: data only, no binary; its priorities join the plugin's own data through
-# rdfs:seeAlso, the way a layout bundle beside a real Pianoteq does (lv2_param_order.h)
-LV2_LAYOUT_BUNDLES = build/lv2/omx-param-layout.lv2/manifest.ttl
-build/lv2/omx-param-layout.lv2/manifest.ttl: $(wildcard $(LV2_FIXTURE_DIR)/omx-param-layout.lv2/*.ttl)
+# the data bundle that gives Pianoteq 9 Zynthian's order: a copy of zynthian-sys's, no plugin of its own, its priorities
+# joining the plugin's own data through rdfs:seeAlso (lv2_param_order.h)
+LV2_LAYOUT_BUNDLES = build/lv2/zynthian-pianoteq-layout.lv2/manifest.ttl
+build/lv2/zynthian-pianoteq-layout.lv2/manifest.ttl: $(wildcard $(LV2_FIXTURE_DIR)/zynthian-pianoteq-layout.lv2/*.ttl)
 	@mkdir -p $(@D)
-	cp $(LV2_FIXTURE_DIR)/omx-param-layout.lv2/*.ttl $(@D)/
+	cp $(LV2_FIXTURE_DIR)/zynthian-pianoteq-layout.lv2/*.ttl $(@D)/
 
 test-lv2-clap: lv2/tests/lv2_clap_test $(LV2_BUNDLES) $(LV2_HINTS_BUNDLES) $(LV2_LAYOUT_BUNDLES)
 	./lv2/tests/lv2_clap_test build/lv2
@@ -2053,10 +2053,11 @@ lv2-stage2-kinds:
 	echo "ok   the kinds check fails on an empty fixture tree"
 .PHONY: lv2-stage2-kinds
 
-# the fixture bundles against the LV2 specifications, with lv2_validate (the lv2 package's) when it is installed
+# the fixture bundles against the LV2 specifications, with lv2_validate (the lv2 package's) when it is installed; the
+# Pianoteq layout bundle is data about another bundle's parameters, undefined without it, so it is not validated alone
 test-lv2-validate: $(LV2_BUNDLES)
 	@if command -v lv2_validate >/dev/null && command -v sord_validate >/dev/null; then \
-	    for b in build/lv2/*.lv2; do lv2_validate $$b/*.ttl 2>&1 | tail -1 | tee build/lv2/validate.txt; grep -q '^Found 0 errors' build/lv2/validate.txt || exit 1; done; \
+	    for b in build/lv2/*.lv2; do case $$b in *zynthian-pianoteq-layout.lv2) continue;; esac; lv2_validate $$b/*.ttl 2>&1 | tail -1 | tee build/lv2/validate.txt; grep -q '^Found 0 errors' build/lv2/validate.txt || exit 1; done; \
 	    echo "ok   every fixture bundle validates"; \
 	else echo "lv2_validate or sord_validate is not installed: the fixture bundles were not validated"; fi
 .PHONY: test-lv2-validate

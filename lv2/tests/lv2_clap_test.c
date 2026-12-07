@@ -138,7 +138,7 @@ int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(voi
 
 static char g_fixture[PATH_MAX], g_wg[PATH_MAX], g_fakes[PATH_MAX], g_fakes_so[PATH_MAX + 32], g_wg_so[PATH_MAX + 32];
 static char g_patch[PATH_MAX], g_patch_so[PATH_MAX + 32];
-static char g_param_layout[PATH_MAX];    // the layout twin's layout bundle (data only)
+static char g_ptlayout[PATH_MAX];       // the Pianoteq layout bundle: data only, a copy of zynthian-sys's
 static char g_midi[PATH_MAX], g_midi_so[PATH_MAX + 32];
 static char g_direct[PATH_MAX], g_direct_so[PATH_MAX + 32];
 static char g_time[PATH_MAX], g_time_so[PATH_MAX + 32];
@@ -1201,9 +1201,15 @@ static void t_patch_order(double rate)
 {
     static const char *const generic[] = { "Level High:Group Two", "Epsilon:Group Two", "Beta:Group Two", "Gamma:Group One",
                                            "Plain:", "Alpha:Group One", "Delta:" };
+    // a plugin of Pianoteq 9's shape and URI, whose TTL declares no display priority: the layout bundle (a copy of the
+    // data Zynthian installs) gives it Zynthian's order; the pages are the plugin's own groups
     static const char *const pianoteq[] = {
-        "Volume:Main", "Condition:Main", "Sustain Pedal:Pedals", "Reverb Pre-delay:Reverb",
-        "Morphing:Main", "Unison Width:Tuning", "Impedance:Design", "Smear:Note effects" };
+        "Volume:Main", "Condition:Main", "Dynamics:Main", "Post Effect Gain:Main", "Sustain Pedal:Pedals",
+        "Reverb Pre-delay:Reverb", "Impedance:Design", "Morphing:Main", "Smear:Note effects", "Unison Width:Tuning" };
+    // the same parameters under a URI no bundle names: the generic rule, the URIs' order
+    static const char *const plain[] = {
+        "Condition:Main", "Dynamics:Main", "Impedance:Design", "Morphing:Main", "Post Effect Gain:Main",
+        "Reverb Pre-delay:Reverb", "Smear:Note effects", "Sustain Pedal:Pedals", "Unison Width:Tuning", "Volume:Main" };
     char names[16][CLAP_NAME_SIZE], modules[16][CLAP_PATH_SIZE];
     clap_id ids[16];
     struct rig g;
@@ -1231,13 +1237,26 @@ static void t_patch_order(double rate)
     CHECK(ascending, "order %.0f: the ids stay in the URIs' order whatever the listing is", rate);
     rig_down(&g);
 
-    // the layout bundle into the world as omx-clap-host loads a plugin's data bundles (lv2_locate_data, src/effects.c)
-    CHECK(omx_clap_lv2_load_data(g_param_layout) == 0, "order %.0f: the layout bundle loads as data", rate);
-    if (rig_up(&g, g_patch, "urn:openmixer:test:patch-fixture#layout", rate, MAXB) != 0)
+    // without the layout bundle (the plugin's URI is named by no bundle): the generic rule, the URIs' order
+    if (rig_up(&g, g_patch, "https://www.modartt.com/lv2/Pianoteq9Plain", rate, MAXB) != 0)
         return;
     n = list_params(&g, names, modules, ids, 16);
-    CHECK(listing_is(names, modules, n, pianoteq, 8),
-          "order %.0f: a plugin whose own TTL gives no priorities is listed by the ones a layout bundle beside it adds (rdfs:seeAlso on its URI), each on the plugin's own group; no table in the host", rate);
+    CHECK(listing_is(names, modules, n, plain, 10),
+          "order %.0f: a Pianoteq-shaped plugin that no layout bundle names lists by the generic rule, its parameters in the URIs' order", rate);
+    rig_down(&g);
+
+    // the layout bundle into the world as omx-clap-host loads a plugin's data bundles (lv2_locate_data, src/effects.c)
+    CHECK(omx_clap_lv2_load_data(g_ptlayout) == 0, "order %.0f: the Pianoteq layout bundle loads as data", rate);
+    if (rig_up(&g, g_patch, "https://www.modartt.com/lv2/Pianoteq9", rate, MAXB) != 0)
+        return;
+    n = list_params(&g, names, modules, ids, 16);
+    CHECK(listing_is(names, modules, n, pianoteq, 10),
+          "order %.0f: with the layout bundle loaded, a Pianoteq-shaped plugin opens with Volume, Condition, Dynamics, Post Effect Gain on Main, then Zynthian's rows, then the rest by URI; the pages are its own groups", rate);
+    rig_down(&g);
+    if (rig_up(&g, g_patch, "https://www.modartt.com/lv2/Pianoteq9Plain", rate, MAXB) != 0)
+        return;
+    n = list_params(&g, names, modules, ids, 16);
+    CHECK(listing_is(names, modules, n, plain, 10), "order %.0f: the layout bundle does not reach a plugin it does not name", rate);
     rig_down(&g);
 }
 
@@ -3796,9 +3815,9 @@ static void mi_clap_note(struct midi_in *m, uint16_t type, uint32_t time, int16_
 }
 
 /* the real Pianoteq (OMX_TEST_PIANOTEQ_LV2 names its bundle directory: Pianoteq 9's, trial or pro, which cannot be
- * shipped): 215 parameters, each on its own TTL group (the host follows the TTL, no table of its own); with
- * OMX_TEST_PIANOTEQ_LAYOUT naming a layout bundle beside it, listed in that bundle's order, Volume first; Condition set
- * and read back; and the sound changes with it. Skipped, said so, when the variable is not set. */
+ * shipped) with the Pianoteq layout bundle (the copy of zynthian-sys's) beside it: 215 parameters, each on its own TTL
+ * group, listed in the bundle's order, Volume, Condition, Dynamics, Post Effect Gain first on Main; Condition set and read
+ * back; and the sound changes with it. Skipped, said so, when the variable is not set. */
 static void t_pianoteq(double rate)
 {
     static char names[300][CLAP_NAME_SIZE], modules[300][CLAP_PATH_SIZE];
@@ -3806,13 +3825,12 @@ static void t_pianoteq(double rate)
     static float in[BLOCK], out_l[BLOCK], out_r[BLOCK];
     const char *bundle = getenv("OMX_TEST_PIANOTEQ_LV2");
     const char *uri = getenv("OMX_TEST_PIANOTEQ_URI");
-    const char *layout = getenv("OMX_TEST_PIANOTEQ_LAYOUT");
     clap_param_info_t cond;
     struct midi_in mi;
     struct rig g;
     struct evlist e;
     double level[2] = { 0, 0 };
-    uint32_t n, k, b, ctl, grouped = 0;
+    uint32_t n, k, b, grouped = 0;
     int pass;
 
     if (!bundle || !*bundle)
@@ -3820,19 +3838,18 @@ static void t_pianoteq(double rate)
         printf("SKIP pianoteq %.0f: OMX_TEST_PIANOTEQ_LV2 is not set\n", rate);
         return;
     }
-    if (layout && *layout)
-        CHECK(omx_clap_lv2_load_data(layout) == 0, "pianoteq %.0f: the layout bundle %s loads as data", rate, layout);
+    CHECK(omx_clap_lv2_load_data(g_ptlayout) == 0, "pianoteq %.0f: the Pianoteq layout bundle loads as data", rate);
     if (rig_up(&g, bundle, uri && *uri ? uri : "https://www.modartt.com/lv2/Pianoteq9", rate, BLOCK) != 0)
         return;
     n = list_params(&g, names, modules, ids, 300);
     CHECK(n >= 215u, "pianoteq %.0f: 215 patch parameters beside the control ports (%u listed)", rate, n);
-    ctl = n >= 215u ? n - 215u : 0u;
     for (k = 0; k < n; k++)
         grouped += modules[k][0] != '\0';
     CHECK(grouped >= 215u, "pianoteq %.0f: every patch parameter is on its own TTL group (%u of %u have one)", rate, grouped, n);
-    if (layout && *layout)
-        CHECK(n > 0 && !strcmp(names[0], "Volume"), "pianoteq %.0f: the layout bundle's order: Volume first (%s)", rate, n ? names[0] : "");
-    (void)ctl;
+    CHECK(n >= 4u && !strcmp(names[0], "Volume") && !strcmp(modules[0], "Main") && !strcmp(names[1], "Condition") && !strcmp(modules[1], "Main")
+              && !strcmp(names[2], "Dynamics") && !strcmp(names[3], "Post Effect Gain"),
+          "pianoteq %.0f: the list opens with Volume, Condition, Dynamics, Post Effect Gain on Main (%s, %s, %s, %s)", rate,
+          n ? names[0] : "", n > 1u ? names[1] : "", n > 2u ? names[2] : "", n > 3u ? names[3] : "");
     CHECK(patch_info(&g, "Condition", &cond) && cond.min_value == 0.0 && cond.max_value == 1.0, "pianoteq %.0f: Condition is 0..1", rate);
     // set and read back, and the audio: the same note at Condition 0 and at 1
     for (pass = 0; pass < 2; pass++)
@@ -5054,8 +5071,8 @@ int main(int argc, char **argv)
     abs_dir(dir, g_fakes);
     snprintf(dir, sizeof(dir), "%somx-patch-fixture.lv2", build);
     abs_dir(dir, g_patch);
-    snprintf(dir, sizeof(dir), "%somx-param-layout.lv2", build);
-    abs_dir(dir, g_param_layout);
+    snprintf(dir, sizeof(dir), "%szynthian-pianoteq-layout.lv2", build);
+    abs_dir(dir, g_ptlayout);
     snprintf(g_patch_so, sizeof(g_patch_so), "%somx-patch-fixture.so", g_patch);
     snprintf(dir, sizeof(dir), "%somx-time-probe.lv2", build);
     abs_dir(dir, g_time);
@@ -5190,7 +5207,6 @@ int main(int argc, char **argv)
         t_live(RATES[r]);
         t_patch(RATES[r]);
         t_patch_order(RATES[r]);
-        t_pianoteq(RATES[r]);
         t_instrument_ttl_default(RATES[r]);
         t_latency_hold(RATES[r]);
         t_fixed_block(RATES[r]);
@@ -5230,6 +5246,11 @@ int main(int argc, char **argv)
         t_warmup_block(RATES[r], WARMB, MAXB);
         printf("lv2 clap @ %.0f: %d failure(s)\n", RATES[r], g_failures - before);
     }
+    // the real Pianoteq last: its bundle has the URI the fixture's Pianoteq-shaped plugin has (so that the layout bundle's copy
+    // applies to both), and lilv keeps the newer of two plugins of one URI: once it is loaded, the fixture bundle holds one less
+    for (r = 0; r < N_RATES; r++)
+        if (g_rate_wanted[r])
+            t_pianoteq(RATES[r]);
     CHECK(rt_allocs == 0, "no allocation inside process() or the CLAP body's run (%d)", rt_allocs);
     printf("%s\n", g_failures == 0 ? "lv2 clap test ok" : "lv2 clap test FAILED");
     return g_failures == 0 ? 0 : 1;

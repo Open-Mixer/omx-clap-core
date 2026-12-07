@@ -103,7 +103,8 @@ static inline size_t lv2_order_group_rank(const char *symbol)
     return LV2_ORDER_GROUPS_N;
 }
 
-/* the sort key of one patch parameter: a listing position is the lexicographic order of tier and a, then the URI */
+/* the sort key of one listed parameter: a listing position is the lexicographic order of tier and a, then the kind (the
+ * control ports before the patch parameters, as Zynthian lists them), then the port's index or the property's URI */
 struct lv2_order_key
 {
     int64_t tier;       // Pianoteq: 0 a table row, 1 the rest; otherwise 0
@@ -112,6 +113,7 @@ struct lv2_order_key
 
 struct lv2_order_ctx
 {
+    uint32_t n_controls;
     const struct lv2_patch *patches;
     const struct lv2_order_key *keys;
 };
@@ -121,27 +123,51 @@ static inline int lv2_order_cmp(const void *x, const void *y, void *arg)
     const struct lv2_order_ctx *c = arg;
     const uint32_t i = *(const uint32_t *)x, j = *(const uint32_t *)y;
     const struct lv2_order_key *p = &c->keys[i], *q = &c->keys[j];
+    const int pi = i >= c->n_controls, pj = j >= c->n_controls;
 
     if (p->tier != q->tier)
         return p->tier < q->tier ? -1 : 1;
     if (p->a != q->a)
         return p->a < q->a ? -1 : 1;
-    return strcmp(c->patches[i].uri, c->patches[j].uri);
+    if (pi != pj)
+        return pi - pj;
+    if (!pi)
+        return i < j ? -1 : (i > j);
+    return strcmp(c->patches[i - c->n_controls].uri, c->patches[j - c->n_controls].uri);
+}
+
+/* the key of one parameter that no Pianoteq table row names */
+static inline struct lv2_order_key lv2_order_key_of(int pianoteq, const struct lv2_order_meta *m)
+{
+    struct lv2_order_key k = { 0, 0 };
+
+    if (pianoteq)
+    {
+        k.tier = 1;
+        k.a = (int64_t)lv2_order_group_rank(m->group_symbol);
+    }
+    else
+        k.a = -((int64_t)m->gprio * 1000000 + m->prio);
+    return k;
 }
 
 /*
- * The listing order of a plugin's numeric patch parameters.
- * PRE:  `patches` holds n parameters with uri set and prio, gprio and group_symbol read (group_symbol may be NULL);
- *       `list` has room for n entries; plugin_uri may be NULL.
- * POST: list[0..n) is a permutation of 0..n-1: the index in `patches` of the parameter listed at each place, by the
- *       rule above. For a Pianoteq URI, a parameter that is in the table has its `group` replaced by the table's page
- *       (a new string; the old one is freed); returns 0, or -1 with `patches` and `list` untouched when memory ran out.
+ * The listing order of a plugin's parameters: its control ports and its numeric patch parameters, as one list.
+ * PRE:  `controls` holds nc control ports in port order, `patches` np parameters with uri set, each with its `order`
+ *       read (prio, gprio, group_symbol; group_symbol may be NULL); `list` has room for nc + np entries; plugin_uri may
+ *       be NULL.
+ * POST: list[0..nc+np) is a permutation of 0..nc+np-1: at each place, the parameter listed there, an index into
+ *       controls below nc and into patches minus nc, by the rule above. For a Pianoteq URI, a patch parameter that is
+ *       in the table has its `order.group` replaced by the table's page (a new string; the old one is freed); returns 0,
+ *       or -1 with every parameter and `list` untouched when memory ran out.
  */
-static inline int lv2_patch_order(const char *plugin_uri, struct lv2_patch *patches, uint32_t n, uint32_t *list)
+static inline int lv2_param_order(const char *plugin_uri, const struct lv2_control *controls, uint32_t nc,
+                                  struct lv2_patch *patches, uint32_t np, uint32_t *list)
 {
     const int pianoteq = plugin_uri && strncmp(plugin_uri, LV2_ORDER_PIANOTEQ_PREFIX, sizeof(LV2_ORDER_PIANOTEQ_PREFIX) - 1) == 0;
+    const uint32_t n = nc + np;
     struct lv2_order_key *keys = calloc(n ? n : 1u, sizeof(*keys));
-    char **pages = calloc(n ? n : 1u, sizeof(*pages));
+    char **pages = calloc(np ? np : 1u, sizeof(*pages));
     uint32_t i;
 
     if (!keys || !pages)
@@ -150,7 +176,9 @@ static inline int lv2_patch_order(const char *plugin_uri, struct lv2_patch *patc
         free(pages);
         return -1;
     }
-    for (i = 0; i < n; i++)
+    for (i = 0; i < nc; i++)
+        keys[i] = lv2_order_key_of(pianoteq, &controls[i].order);
+    for (i = 0; i < np; i++)
     {
         const int row = pianoteq ? lv2_order_row_of(patches[i].uri) : -1;
 
@@ -159,34 +187,29 @@ static inline int lv2_patch_order(const char *plugin_uri, struct lv2_patch *patc
             pages[i] = strdup(LV2_ORDER_PIANOTEQ_ROWS[row].page);
             if (!pages[i])
             {
-                for (i = 0; i < n; i++)
+                for (i = 0; i < np; i++)
                     free(pages[i]);
                 free(keys);
                 free(pages);
                 return -1;
             }
-            keys[i].a = row;
-        }
-        else if (pianoteq)
-        {
-            keys[i].tier = 1;
-            keys[i].a = (int64_t)lv2_order_group_rank(patches[i].group_symbol);
+            keys[nc + i].a = row;
         }
         else
-            keys[i].a = -((int64_t)patches[i].gprio * 1000000 + patches[i].prio);
+            keys[nc + i] = lv2_order_key_of(pianoteq, &patches[i].order);
     }
     for (i = 0; i < n; i++)
         list[i] = i;
     {
-        struct lv2_order_ctx ctx = { patches, keys };
+        struct lv2_order_ctx ctx = { nc, patches, keys };
 
         qsort_r(list, n, sizeof(*list), lv2_order_cmp, &ctx);
     }
-    for (i = 0; i < n; i++)
+    for (i = 0; i < np; i++)
         if (pages[i])
         {
-            free(patches[i].group);
-            patches[i].group = pages[i];
+            free(patches[i].order.group);
+            patches[i].order.group = pages[i];
         }
     free(keys);
     free(pages);

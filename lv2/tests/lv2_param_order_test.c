@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com> */
 
 /*
- * lv2_patch_order's out-of-memory path (lv2_param_order.h): any of its allocations failing answers -1, frees what it
+ * lv2_param_order's out-of-memory path (lv2_param_order.h): any of its allocations failing answers -1, frees what it
  * had taken and leaves the parameters as they were; lv2_world.c turns that -1 into LV2_CODE_NO_REALISATION. Every
  * allocation the order makes is counted, the Nth is failed, and the live count must be back to zero after each call.
  */
@@ -67,21 +67,24 @@ static void fill(struct lv2_patch *p)
 
 int main(void)
 {
+    struct lv2_control ctl[1];
     struct lv2_patch p[4];
-    uint32_t list[4];
+    uint32_t list[5];
     int calls, at, got;
 
     /* the allocations an untroubled call makes, and its answer: a permutation, the table's pages taken */
+    memset(ctl, 0, sizeof(ctl));
     fill(p);
     g_calls = 0;
     g_fail_at = 0;
-    got = lv2_patch_order(PT, p, 4, list);
+    got = lv2_param_order(PT, ctl, 1, p, 4, list);
     calls = g_calls;
     CHECK(got == 0 && calls >= 5, "an untroubled order answers 0 (%d) after %d allocations", got, calls);
-    CHECK(list[0] == 1 && list[1] == 2 && list[2] == 0 && list[3] == 3, "listed in the table's order, the rest after");
-    CHECK(p[1].group && strcmp(p[1].group, "Main") == 0, "a table row takes the table's page");
+    CHECK(list[0] == 2 && list[1] == 3 && list[2] == 1 && list[3] == 0 && list[4] == 4,
+          "the table's rows in its order, then the control port, then the parameter the table does not name");
+    CHECK(p[1].order.group && strcmp(p[1].order.group, "Main") == 0, "a table row takes the table's page");
     for (unsigned i = 0; i < 4; i++)
-        t_free(p[i].group);
+        t_free(p[i].order.group);
     CHECK(g_live == 0, "nothing left but the pages it handed over (%d)", g_live);
 
     /* each allocation failing in turn: -1, nothing leaked, no page handed over */
@@ -91,10 +94,11 @@ int main(void)
         g_calls = 0;
         g_fail_at = at;
         g_live = 0;
-        got = lv2_patch_order(PT, p, 4, list);
+        got = lv2_param_order(PT, ctl, 1, p, 4, list);
         CHECK(got == -1, "allocation %d of %d failing answers -1 (%d)", at, calls, got);
         CHECK(g_live == 0, "allocation %d failing leaks nothing (%d live)", at, g_live);
-        CHECK(!p[0].group && !p[1].group && !p[2].group && !p[3].group, "allocation %d failing hands no page over", at);
+        CHECK(!p[0].order.group && !p[1].order.group && !p[2].order.group && !p[3].order.group,
+              "allocation %d failing hands no page over", at);
     }
     if (g_failures)
     {

@@ -1198,7 +1198,8 @@ static int listing_is(char names[][CLAP_NAME_SIZE], char modules[][CLAP_PATH_SIZ
 
 static void t_patch_order(double rate)
 {
-    static const char *const generic[] = { "Epsilon:Group Two", "Beta:Group Two", "Gamma:Group One", "Alpha:Group One", "Delta:" };
+    static const char *const generic[] = { "Level High:Group Two", "Epsilon:Group Two", "Beta:Group Two", "Gamma:Group One",
+                                           "Plain:", "Alpha:Group One", "Delta:" };
     static const char *const pianoteq[] = {
         "Volume:Main", "Condition:Main", "Sustain Pedal:Pedals 1", "Reverb Pre-delay:Reverb 2",
         "Morphing:Main", "Unison Width:Tuning", "Impedance:Design", "Smear:Note effects" };
@@ -1211,8 +1212,8 @@ static void t_patch_order(double rate)
     if (rig_up(&g, g_patch, FIXTURE_PATCH_URI "#order", rate, MAXB) != 0)
         return;
     n = list_params(&g, names, modules, ids, 16);
-    CHECK(listing_is(names, modules, n, generic, 5),
-          "order %.0f: the generic rule: display priority plus a million times the group's, highest first, ties in URI order; a group's name from lv2:name else rdfs:label, none for no group", rate);
+    CHECK(listing_is(names, modules, n, generic, 7),
+          "order %.0f: the generic rule over the control ports and the patch parameters together: display priority plus a million times the group's, highest first, ties the control ports first in port order then the URIs; a group's name from lv2:name else rdfs:label, none for no group", rate);
     rig_down(&g);
 
     // the ids are the URIs' order, not the listing's: alpha, beta, delta, epsilon, gamma

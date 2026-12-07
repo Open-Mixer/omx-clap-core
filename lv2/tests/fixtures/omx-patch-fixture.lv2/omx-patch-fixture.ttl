@@ -117,3 +117,95 @@ fx:drive
         a atom:AtomPort , lv2:OutputPort ; atom:bufferType atom:Sequence ; atom:supports patch:Message ;
         lv2:index 3 ; lv2:symbol "notify" ; lv2:name "Notify"
     ] .
+
+# --- the order twins (lv2_param_order.h): numeric patch parameters carrying their pg:group and display priorities.
+# The generic twin: the sort is Zynthian's, lv2:displayPriority plus a million times the group's, highest first, ties
+# in URI order. A group named by lv2:name, one by rdfs:label alone, and a parameter with no group.
+@prefix pg:    <http://lv2plug.in/ns/ext/port-groups#> .
+@prefix ord:   <urn:openmixer:test:patch-fixture-order#> .
+
+ord:g_two
+    a pg:Group ;
+    lv2:symbol "g_two" ;
+    lv2:name "Group Two" ;
+    lv2:displayPriority 5 .
+
+ord:g_one
+    a pg:Group ;
+    lv2:symbol "g_one" ;
+    rdfs:label "Group One" .
+
+ord:alpha a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Alpha" ; pg:group ord:g_one ;
+    lv2:minimum 0.0 ; lv2:maximum 1.0 ; lv2:default 0.0 .
+ord:beta a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Beta" ; pg:group ord:g_two ;
+    lv2:minimum 0.0 ; lv2:maximum 1.0 ; lv2:default 0.0 .
+ord:gamma a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Gamma" ; pg:group ord:g_one ; lv2:displayPriority 3 ;
+    lv2:minimum 0.0 ; lv2:maximum 1.0 ; lv2:default 0.0 .
+ord:delta a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Delta" ;
+    lv2:minimum 0.0 ; lv2:maximum 1.0 ; lv2:default 0.0 .
+ord:epsilon a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Epsilon" ; pg:group ord:g_two ; lv2:displayPriority 1 ;
+    lv2:minimum 0.0 ; lv2:maximum 1.0 ; lv2:default 0.0 .
+
+<urn:openmixer:test:patch-fixture#order>
+    a lv2:Plugin ;
+    doap:name "openmixer patch fixture (order twin)" ;
+    lv2:requiredFeature urid:map ;
+    patch:writable ord:alpha , ord:beta , ord:gamma , ord:delta , ord:epsilon ;
+    lv2:port [
+        a lv2:AudioPort , lv2:InputPort ; lv2:index 0 ; lv2:symbol "in" ; lv2:name "In"
+    ] , [
+        a lv2:AudioPort , lv2:OutputPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out"
+    ] , [
+        a atom:AtomPort , lv2:InputPort ; atom:bufferType atom:Sequence ; atom:supports patch:Message ;
+        lv2:index 2 ; lv2:symbol "patch_in" ; lv2:name "Patch in"
+    ] , [
+        a atom:AtomPort , lv2:OutputPort ; atom:bufferType atom:Sequence ; atom:supports patch:Message ;
+        lv2:index 3 ; lv2:symbol "patch_out" ; lv2:name "Patch out"
+    ] .
+
+# The Pianoteq-named twin: a plugin URI Zynthian's Pianoteq list applies to, with parameters named as Pianoteq 9's are
+# (the end of the URI), three of them not in that list. Declared in the URIs' alphabetical order, which is neither the
+# table's nor the group order.
+@prefix pt:    <https://www.modartt.com/lv2/PianoteqTest:> .
+
+pt:paramgroup_main    a pg:Group ; lv2:symbol "paramgroup_main"    ; lv2:name "Main" .
+pt:paramgroup_tuning  a pg:Group ; lv2:symbol "paramgroup_tuning"  ; lv2:name "Tuning" .
+pt:paramgroup_design  a pg:Group ; lv2:symbol "paramgroup_design"  ; lv2:name "Design" .
+pt:paramgroup_notefx  a pg:Group ; lv2:symbol "paramgroup_notefx"  ; lv2:name "Note effects" .
+pt:paramgroup_pedals  a pg:Group ; lv2:symbol "paramgroup_pedals"  ; lv2:name "Pedals" .
+pt:paramgroup_reverb  a pg:Group ; lv2:symbol "paramgroup_reverb"  ; lv2:name "Reverb" .
+
+pt:condition a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Condition" ; pg:group pt:paramgroup_main ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+pt:impedance a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Impedance" ; pg:group pt:paramgroup_design ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+pt:morphing a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Morphing" ; pg:group pt:paramgroup_main ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+pt:reverb_pre_delay a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Reverb Pre-delay" ; pg:group pt:paramgroup_reverb ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+pt:smear a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Smear" ; pg:group pt:paramgroup_notefx ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+pt:sustain_pedal a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Sustain Pedal" ; pg:group pt:paramgroup_pedals ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+pt:unison_width a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Unison Width" ; pg:group pt:paramgroup_tuning ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+pt:volume a lv2:Parameter ; rdfs:range atom:Float ; rdfs:label "Volume" ; pg:group pt:paramgroup_main ;
+    lv2:minimum 0 ; lv2:maximum 1 ; lv2:default 0 .
+
+<https://www.modartt.com/lv2/PianoteqTest>
+    a lv2:Plugin ;
+    doap:name "openmixer patch fixture (Pianoteq-named twin)" ;
+    lv2:requiredFeature urid:map ;
+    patch:writable pt:condition , pt:impedance , pt:morphing , pt:reverb_pre_delay , pt:smear , pt:sustain_pedal ,
+                   pt:unison_width , pt:volume ;
+    lv2:port [
+        a lv2:AudioPort , lv2:InputPort ; lv2:index 0 ; lv2:symbol "in" ; lv2:name "In"
+    ] , [
+        a lv2:AudioPort , lv2:OutputPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out"
+    ] , [
+        a atom:AtomPort , lv2:InputPort ; atom:bufferType atom:Sequence ; atom:supports patch:Message ;
+        lv2:index 2 ; lv2:symbol "patch_in" ; lv2:name "Patch in"
+    ] , [
+        a atom:AtomPort , lv2:OutputPort ; atom:bufferType atom:Sequence ; atom:supports patch:Message ;
+        lv2:index 3 ; lv2:symbol "patch_out" ; lv2:name "Patch out"
+    ] .

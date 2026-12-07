@@ -302,6 +302,8 @@ struct lv2_plugin
     uint32_t atom_min;              // the largest rsz:minimumSize of those ports, 0: none
     struct lv2_patch *patches;      // the numeric patch:writable properties, in their URIs' order
     uint32_t n_patches;
+    uint32_t *patch_list;           // n_patches entries: the index in `patches` of the parameter LISTED at each place
+                                    // (lv2_param_order.h); the ids stay the URIs' order, only the listing moves
     struct lv2_patch_text *texts;   // the string and path patch:writable properties, in their URIs' order
     uint32_t n_texts;
     uint32_t n_atom_in;             // the atom inputs that are neither MIDI, the patch input nor the time port: fed empty
@@ -351,6 +353,10 @@ struct lv2_patch
     enum lv2_patch_type type;
     float min, max, def;            // lv2:minimum, lv2:maximum, lv2:default; absent bounds are -1e9 and 1e9
     uint32_t props;                 // LV2_PROP_INTEGER and LV2_PROP_TOGGLED
+    char *group;                    // the page it is listed on: its pg:group's lv2:name, else rdfs:label, else symbol;
+                                    // for a Pianoteq parameter Zynthian's own list names, that page; NULL: no group
+    char *group_symbol;             // the pg:group's lv2:symbol, NULL: none
+    int32_t prio, gprio;            // lv2:displayPriority of the parameter and of its group, 0 when absent
 };
 
 /* A string or path lv2:Parameter the plugin lists as patch:writable: written and read as text through the patch port. */

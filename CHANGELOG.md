@@ -4,6 +4,11 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- An LV2 plugin's numeric patch parameters carry their pg:group as the CLAP parameter's module and are listed in
+  Zynthian's order (#326): display priority plus a million times the group's, highest first, ties in URI order; a
+  Pianoteq URI lists the rows and pages of Zynthian's Pianoteq engine first, by name, the rest in the plugin's group
+  order. The ids stay the URIs' order. Checked on Pianoteq 9's trial: 215 parameters, Condition set and read back, the
+  sound moving 2.91 dB (`OMX_TEST_PIANOTEQ_LV2`, `lv2_clap_test`).
 - The in-process stage's fault trap (#319), what a host that runs plugins on its own audio thread needs before a
   third-party plugin (an LV2 through the adapter as much as a CLAP) runs there. `omx_fault_trap_install` (once per
   process) puts SIGSEGV, SIGBUS and SIGFPE handlers in (SA_SIGINFO, SA_ONSTACK, SA_NODEFER), each chaining to the one it replaced; `omx_fault_trap_thread_arm` gives the audio

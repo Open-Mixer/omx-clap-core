@@ -290,6 +290,8 @@ static void patch_info(const struct lv2_patch *pp, clap_param_info_t *info)
     info->flags = CLAP_PARAM_IS_AUTOMATABLE;
     if (pp->props & (LV2_PROP_INTEGER | LV2_PROP_TOGGLED))
         info->flags |= CLAP_PARAM_IS_STEPPED;
+    if (pp->group)
+        snprintf(info->module, sizeof(info->module), "%s", pp->group);     // the page: the standard pages group by it
 }
 
 static bool params_get_info(const clap_plugin_t *plugin, uint32_t index, clap_param_info_t *info)
@@ -301,7 +303,7 @@ static bool params_get_info(const clap_plugin_t *plugin, uint32_t index, clap_pa
     {
         if (index - s->lv2->n_controls >= s->lv2->n_patches)
             return false;
-        patch_info(&s->lv2->patches[index - s->lv2->n_controls], info);
+        patch_info(&s->lv2->patches[s->lv2->patch_list[index - s->lv2->n_controls]], info);
         return true;
     }
     c = &s->lv2->controls[index];
@@ -991,7 +993,7 @@ static void contract_make(struct shim *s)
         }
         else
         {
-            from = s->lv2->patches[i - s->lv2->n_controls].symbol;
+            from = s->lv2->patches[s->lv2->patch_list[i - s->lv2->n_controls]].symbol;
             if (info.flags & CLAP_PARAM_IS_STEPPED)
             {
                 e->scale = 2;

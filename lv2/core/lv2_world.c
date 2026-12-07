@@ -60,6 +60,7 @@
 
 #include "abi_guard.h"
 #include "lv2_core_internal.h"
+#include "lv2_param_order.h"
 #include "lv2_ll_midi.h"
 #include "resource_hints.h"
 
@@ -115,7 +116,7 @@ enum
     N_RDF_TYPE, N_RDFS_RANGE, N_RDFS_LABEL, N_SYMBOL, N_MINIMUM, N_MAXIMUM, N_DEFAULT,
     N_ATOM_FLOAT, N_ATOM_DOUBLE, N_ATOM_INT, N_ATOM_LONG, N_ATOM_BOOL, N_ATOM_STRING, N_ATOM_PATH, N_MIDI_EVENT, N_TIME_POSITION,
     N_IS_SIDECHAIN, N_PG_GROUP, N_PG_SIDECHAIN_OF, N_PG_MAIN_INPUT, N_PG_MAIN_OUTPUT, N_NAME, N_LABEL, N_PSET_PRESET, N_APPLIES_TO, N_UNIT,
-    N_RANGE_STEPS, N_STATE_STATE, N_LL_MIDI, N_INSTRUMENT, N_COUNT
+    N_RANGE_STEPS, N_STATE_STATE, N_LL_MIDI, N_INSTRUMENT, N_DISPLAY_PRIORITY, N_COUNT
 };
 
 static const char *const NODE_URIS[N_COUNT] =
@@ -175,6 +176,7 @@ static const char *const NODE_URIS[N_COUNT] =
     [N_RANGE_STEPS] = LV2_PORT_PROPS__rangeSteps,
     [N_STATE_STATE] = LV2_STATE__state,
     [N_LL_MIDI] = OMX_LV2_LL_MIDI_PORT_URI,
+    [N_DISPLAY_PRIORITY] = "http://lv2plug.in/ns/lv2core#displayPriority",    // the one Zynthian reads (zynthian_lv2.py), sic: lv2core, not port-props
 };
 
 /* one loaded bundle, reference-counted across the entries and plugins that use it */
@@ -806,6 +808,34 @@ static int node_text_cmp(const void *a, const void *b)
     return strcmp(x ? x : "", y ? y : "");
 }
 
+/* The page a numeric patch parameter is listed on and its display priorities, read from its pg:group the way Zynthian
+ * reads them (zynthian_lv2.py): the group's lv2:name, else rdfs:label; its lv2:symbol; lv2:displayPriority of both. A
+ * parameter with no group keeps NULL and priority 0. */
+static void patch_group_read(const LilvNode *prop, struct lv2_patch *pp)
+{
+    LilvNodes *grp = L.lilv_world_find_nodes(g.world, prop, g.node[N_PG_GROUP], NULL);
+    LilvIter *it = grp ? L.lilv_nodes_begin(grp) : NULL;
+    float v = 0.0f;
+
+    if (world_float(prop, N_DISPLAY_PRIORITY, &v))
+        pp->prio = (int32_t)v;
+    if (grp && !L.lilv_nodes_is_end(grp, it))
+    {
+        const LilvNode *group = L.lilv_nodes_get(grp, it);
+
+        pp->group_symbol = world_string(group, N_SYMBOL);
+        pp->group = world_string(group, N_NAME);
+        if (!pp->group)
+            pp->group = world_string(group, N_RDFS_LABEL);
+        if (!pp->group && pp->group_symbol)
+            pp->group = strdup(pp->group_symbol);
+        v = 0.0f;
+        if (world_float(group, N_DISPLAY_PRIORITY, &v))
+            pp->gprio = (int32_t)v;
+    }
+    L.lilv_nodes_free(grp);
+}
+
 /* The numeric patch:writable properties of the plugin, and its text ones, in the order of their URIs: patch:writable is
  * a set, and lilv lists it in no stable order, so the order is the URIs' own. A numeric property's id is the port count
  * plus its index in that order, counting every entry, so a string property does not move the ids of the numeric ones,
@@ -884,6 +914,7 @@ static const char *read_patches(struct lv2_plugin *p, const LilvPlugin *pl)
         }
         else if (type == LV2_PATCH_INT || type == LV2_PATCH_LONG)
             pp->props = LV2_PROP_INTEGER;
+        patch_group_read(prop, pp);
         world_float(prop, N_MINIMUM, &min);
         world_float(prop, N_MAXIMUM, &max);
         def = min;
@@ -905,6 +936,9 @@ static const char *read_patches(struct lv2_plugin *p, const LilvPlugin *pl)
     L.lilv_nodes_free(writable);
     L.lilv_nodes_free(readable);
     p->n_patches = k;
+    p->patch_list = calloc(k ? k : 1u, sizeof(*p->patch_list));
+    if (!p->patch_list || lv2_patch_order(p->uri, p->patches, k, p->patch_list) != 0)
+        return LV2_CODE_NO_REALISATION;
     return NULL;
 }
 
@@ -1775,8 +1809,11 @@ void lv2_plugin_close(struct lv2_plugin *p)
         free(p->patches[k].uri);
         free(p->patches[k].symbol);
         free(p->patches[k].name);
+        free(p->patches[k].group);
+        free(p->patches[k].group_symbol);
     }
     free(p->patches);
+    free(p->patch_list);
     for (k = 0; p->texts && k < p->n_texts; k++)
     {
         free(p->texts[k].uri);

@@ -389,7 +389,18 @@ static const LV2_Descriptor synth_descriptor = {
     FX_URI "#synth", synth_instantiate, synth_connect_port, NULL, synth_run, NULL, synth_cleanup, synth_extension_data,
 };
 
+/* the order twins (omx-patch-fixture.ttl): the base plugin under two more URIs, whose parameters the TTL declares with groups
+ * and priorities; the plugin ignores a property it does not know, so they are only listed */
+static const LV2_Descriptor order_descriptor = {
+    FX_URI "#order", instantiate, connect_port, NULL, run, NULL, cleanup, NULL,
+};
+
+static const LV2_Descriptor pianoteq_named_descriptor = {
+    "https://www.modartt.com/lv2/PianoteqTest", instantiate, connect_port, NULL, run, NULL, cleanup, NULL,
+};
+
 LV2_SYMBOL_EXPORT const LV2_Descriptor *lv2_descriptor(uint32_t index)
 {
-    return index == 0 ? &descriptor : index == 1 ? &midi_descriptor : index == 2 ? &synth_descriptor : NULL;
+    return index == 0 ? &descriptor : index == 1 ? &midi_descriptor : index == 2 ? &synth_descriptor
+           : index == 3 ? &order_descriptor : index == 4 ? &pianoteq_named_descriptor : NULL;
 }

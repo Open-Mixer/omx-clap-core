@@ -235,26 +235,17 @@ struct omx_clap_param_out
     struct omx_clap_param_event ring[OMX_CLAP_PARAM_OUT_DEPTH];  ///< the events
 };
 
-/** What a host record that is no plain value carries: the kind it becomes in the block (a CLAP_EVENT_PARAM_MOD, or a
- * gesture's begin or end) and the plugin's own cookie. Such a record rides the stage's parameter ring like a write, its
- * cookie pointing at its tag; the instance's input event list turns it into its kind when the plugin reads it. */
-struct omx_clap_param_tag
-{
-    uint32_t type;  ///< the CLAP event type the record becomes
-    void *cookie;  ///< the cookie get_info returned, which the event carries
-};
-
 /** The event space this host answers for OMX_CLAP_EVENT_SPACE_PROPERTIES in clap.event-registry (any id but the core's) */
 #define OMX_CLAP_HOST_PROPERTY_SPACE ((uint16_t)0x4F50)
 /** The bytes of an instance's property ring: four values of the largest size, with their ids and headers */
 #define OMX_CLAP_HOST_PROPERTY_RING_BYTES 32768u
 
-/** The instance's input event list over the stage's: the stage's own list, and one tag per ring position over two laps
- * of the ring, so a tag is written again only once the block that read it is long over. */
+/** The instance's input event list over the stage's: the stage's own list, with the property a set put in front of it.
+ * A modulation or a gesture is a record of its own kind in the stage's ring (omx_clap_param_push_kind), so no tag is
+ * kept here. */
 struct omx_clap_param_in
 {
     clap_input_events_t stage_in;  ///< the stage's own list, which this one reads through
-    struct omx_clap_param_tag tag[2 * OMX_HOSTED_STAGE_PARAM_QUEUE_DEPTH];  ///< the tags, by ring position modulo two laps
 };
 
 /** What a parameter's value means, from the plugin's org.openmixer.param-contract/1 (its symbol, unit, scale and step)
@@ -406,6 +397,10 @@ static inline int omx_clap_block_silent(const float *l, const float *r, uint32_t
 }
 
 
+/** One parameter's contract as an instance keeps it (its symbol in a pool after the rows): libomx-clap's own, read
+ * through omx_clap_host_param_meaning. */
+struct omx_clap_contract_row;
+
 /** One hosted instance. Opaque to the RT except for `stage`, which the consumer's RT thread runs. */
 struct omx_clap_instance
 {
@@ -516,7 +511,7 @@ struct omx_clap_instance
 
     // the plugin's org.openmixer.param-contract/1 (ABI 0.10): read and checked at open and again after each params.rescan
     // (R3); read by the control thread only
-    omx_clap_param_contract_entry_t *contract;  ///< one entry per parameter by params index, NULL when uncontracted
+    struct omx_clap_contract_row *contract;  ///< one row per parameter by params index, each symbol at its length, NULL when uncontracted
     uint32_t contract_count;  ///< the entries, 0 when uncontracted
     uint32_t contract_version;  ///< the contract's version, 0 when uncontracted
     char contract_why[128];  ///< "" when contracted; "absent" with no extension; else the rule it broke and how
@@ -647,6 +642,13 @@ struct omx_clap_instance
     float **aux_out_scratch;            ///< in aux_out_block: each auxiliary output channel's scratch block, the stage's aux_scratch
     uint32_t *aux_out_stage_base;       ///< in aux_out_block: the stage's per-port bases
     struct omx_clap_note_store *note_store;  ///< the stage's note storage while the plugin declares a note input, else NULL
+
+    // after ABI 23, appended so no field moves: the fault trap's record (fault_trap.h, #319), written by the thread whose
+    // stage call faulted when the trap contained it, read by omx_clap_host_trapped. Once set, the instance makes no
+    // further call into its plugin: the stage carries dry, and stop, deactivate and close leave the plugin alone
+    _Atomic int trap_signo;             ///< the contained signal, 0 for none
+    int trap_code;                      ///< its si_code
+    uintptr_t trap_addr;                ///< its si_addr
 };
 
 
@@ -702,6 +704,15 @@ _Static_assert(offsetof(struct omx_clap_instance, keeps_on) - offsetof(struct om
                    && offsetof(struct omx_clap_instance, extra_in) - offsetof(struct omx_clap_instance, abi)
                           == offsetof(struct omx_clap_guard_tail, extra_in),
                "struct omx_clap_guard_tail lays out the instance's tail from its guard on");
+
+/** The fault the trap contained in the instance's process call (fault_trap.h, #319): 1 and *out filled when there was
+ * one, 0 otherwise. Any thread: written once by the thread that ran the stage, read with acquire. */
+OMX_CLAP_EXPORT int omx_clap_host_trapped(const struct omx_clap_instance *in, struct omx_fault_trap_info *out);
+
+/** The hosting code the instance's sticky stage fault answers, the word every refusal of the plugin carries, or NULL
+ * while it has none: a contained fault (OMX_HOSTED_FAULT_TRAPPED) CLAP_HOST_CODE_CRASHED_LIVE, non-finite output
+ * CLAP_HOST_CODE_OUTPUT_NON_FINITE, process errors OMX_HOSTING_CLAP_PROCESS_ERROR. Any thread. */
+OMX_CLAP_EXPORT const char *omx_clap_host_fault_code(const struct omx_clap_instance *in);
 
 /** The version of the library at run time, major * 10000 + minor * 100 + patch. */
 OMX_CLAP_EXPORT uint32_t omx_clap_core_version(void);
@@ -1166,6 +1177,11 @@ OMX_CLAP_EXPORT int omx_clap_host_param_contract(struct omx_clap_instance *in, u
 /** What parameter `id` means: 0 with `*meaning` filled from the contract and from get_info; -1 for an uncontracted
  * plugin or an id clap.params does not list. Control thread. */
 OMX_CLAP_EXPORT int omx_clap_host_param_meaning(struct omx_clap_instance *in, clap_id id, struct omx_clap_param_meaning *meaning);
+
+/** The parameter whose contract entry keeps `symbol`: 0 with `*id`; -1 for an uncontracted plugin or a symbol no entry
+ * keeps. The contract is the one the open read and checked (R1: no two entries share a symbol); the plugin is not
+ * asked. Control thread. */
+OMX_CLAP_EXPORT int omx_clap_host_param_by_symbol(const struct omx_clap_instance *in, const char *symbol, clap_id *id);
 
 /** Where omx_clap_host_param_described took a parameter's meaning from. */
 #define OMX_CLAP_PARAM_FROM_CONTRACT 1  ///< the plugin's org.openmixer.param-contract/1, as omx_clap_host_param_meaning

@@ -39,8 +39,8 @@
 * joined at deactivate, before LV2 deactivate. Two rings (omx_msgring.h), requests and responses. schedule_work never waits:
 * a full request ring answers LV2_WORKER_ERR_NO_SPACE and is counted. respond is legal only inside work(), which a
 * thread-local marker says; a stray one is refused and struck. schedule_work wakes the worker with a semaphore post, which
-* neither allocates nor waits, so a request is worked at once and its response lands on the next block; worker_poll_us
-* is only the longest the worker sleeps unwoken.
+* neither allocates nor waits, so a request is worked at once and its response lands on the next block. The worker sleeps
+* on that semaphore until a post; worker_poll_us is the longest it sleeps unwoken only when the semaphore could not be made.
 *
 ************************************************************************************************************************
 */
@@ -52,6 +52,7 @@
 ************************************************************************************************************************
 */
 
+#include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
@@ -158,6 +159,7 @@ struct text_slot
     uint32_t pending_len, host_len, out_len;
     int host_have;
     _Atomic int pending_full;
+    _Atomic int ask;                // 1: the next block asks the plugin for this property (a patch:Get naming it)
     _Atomic uint32_t out_seq;       // 0: the plugin never reported a value
 };
 
@@ -763,18 +765,31 @@ static uint32_t worker_service(struct lv2_instance *in)
     return done;
 }
 
-/* the worker thread: services the request ring each time schedule_work wakes it, and at worst every worker_poll_us */
+/* the worker thread: services the request ring each time schedule_work wakes it. Every push to the ring posts the
+ * semaphore (schedule_work, and worker_stop after it sets worker_quit), and a post is counted, never lost, so with the
+ * semaphore made the thread sleeps until a post: a timer would only wake it to find the ring empty, worker_poll_us a
+ * time, about a thousand times a second for each LV2 instance with a worker (plugin-hostd#377). Only an instance whose
+ * semaphore could not be made polls, at worst every worker_poll_us.
+ * pre: in is started by worker_start (ring_mem set); post: worker_quit was set, and every request pushed before it was
+ * serviced or is left for worker_drain */
 static void *worker_main(void *arg)
 {
     struct lv2_instance *in = arg;
     const uint32_t us = lv2_core_config()->worker_poll_us;
 
+    assert(in && in->ring_mem);
     while (!atomic_load_explicit(&in->worker_quit, memory_order_acquire))
     {
         struct timespec until;
 
         if (worker_service(in) != 0)
             continue;
+        if (in->wake_made)
+        {
+            while (sem_wait(&in->wake) != 0 && errno == EINTR)
+                ;
+            continue;
+        }
         clock_gettime(CLOCK_REALTIME, &until);
         until.tv_sec += (time_t)(us / 1000000u);
         until.tv_nsec += (long)(us % 1000000u) * 1000L;
@@ -998,6 +1013,23 @@ static void patch_forge_inputs(struct lv2_instance *in)
         used += total;
         atomic_store_explicit(&t->pending_full, 0, memory_order_release);
     }
+    // a patch:Get of each text property the host asked about (lv2_instance_text_ask): the plugin answers with the value
+    // it holds, which a host reads instead of its own last write (plugin-hostd#396)
+    for (j = 0; j < p->n_texts; j++)
+    {
+        uint8_t *ev = buf + used;
+
+        if (!atomic_load_explicit(&in->texts[j].ask, memory_order_acquire) || used + 24u + PATCH_PROP_BYTES > in->atom_cap)
+            continue;
+        put64(ev, 0);
+        put32(ev + 8, 8u + PATCH_PROP_BYTES);
+        put32(ev + 12, in->urids.object);
+        put32(ev + 16, 0);
+        put32(ev + 20, in->urids.get);
+        put_prop(ev + 24, in->urids.property, in->urids.urid, &in->text_key[j], sizeof(LV2_URID));
+        used += 24u + PATCH_PROP_BYTES;
+        atomic_store_explicit(&in->texts[j].ask, 0, memory_order_release);
+    }
     // a patch:Get after an activate, when a text property is readable: the plugin answers with its own values (a state it
     // restored, its defaults), which become what get_value reads (lv2-as-clap-adapter spec §9.3)
     if (atomic_load_explicit(&in->text_get_pending, memory_order_acquire) && used + 24u <= in->atom_cap)
@@ -1133,13 +1165,15 @@ static void text_report(struct lv2_instance *in, uint32_t j, const uint8_t *valu
 }
 
 /* [audio] One property the plugin reported, `key` to a value atom: a numeric parameter's flag and value, or a text
- * property's value, when the atom has the type the property takes; anything else is ignored */
-static void patch_out_value(struct lv2_instance *in, LV2_URID key, uint32_t vtype, uint32_t vsize, const uint8_t *value)
+ * property's value, when the atom has the type the property takes; anything else is ignored. `texts_only`: an object of
+ * the plugin's own type (patch_read_outputs), read for a text property alone */
+static void patch_out_value(struct lv2_instance *in, LV2_URID key, uint32_t vtype, uint32_t vsize, const uint8_t *value,
+                            int texts_only)
 {
     const struct lv2_plugin *p = in->plugin;
     uint32_t j;
 
-    for (j = 0; j < p->n_patches; j++)
+    for (j = 0; !texts_only && j < p->n_patches; j++)
     {
         float v;
 
@@ -1166,7 +1200,9 @@ static void patch_out_value(struct lv2_instance *in, LV2_URID key, uint32_t vtyp
 
 /* Read the output sequence the plugin wrote: every patch:Set or patch:Put, as an atom:Object or an atom:Blank, of a
  * numeric parameter lands in its flag and value, the last one of a block winning, and of a text property in its
- * reported value; a patch:Put's patch:body is read property by property. Other objects, other properties and values of
+ * reported value; a patch:Put's patch:body is read property by property. An object of another type (not a patch:Get)
+ * carrying a patch:property and a patch:value is read for a text property only: Sfizz answers a patch:Get of its file
+ * with sfizz:Notify, the same property and value (plugin-hostd#396). Other objects, other properties and values of
  * another type are ignored. */
 static void patch_read_outputs(struct lv2_instance *in)
 {
@@ -1193,13 +1229,13 @@ static void patch_read_outputs(struct lv2_instance *in)
             break;
         next = off + 16u + pad8(size);
         otype = get32(body + 12);
-        if ((type == in->urids.object || type == in->urids.blank) && (otype == in->urids.set || otype == in->urids.put)
+        if ((type == in->urids.object || type == in->urids.blank) && otype != in->urids.get
             && patch_object_props(in, body + 16u, size - 8u, &prop, &vtype, &vsize, &value, &pbody, &body_len))
         {
             uint32_t q = 0;
 
             if (value)
-                patch_out_value(in, prop, vtype, vsize, value);
+                patch_out_value(in, prop, vtype, vsize, value, otype != in->urids.set && otype != in->urids.put);
             // a patch:Put's body: each property a key and a value atom, the same layout as the object's own
             while (otype == in->urids.put && pbody && q + 16u <= body_len)
             {
@@ -1208,7 +1244,7 @@ static void patch_read_outputs(struct lv2_instance *in)
 
                 if (bsize > body_len - q - 16u)
                     break;
-                patch_out_value(in, get32(pb), get32(pb + 12), bsize, pb + 16);
+                patch_out_value(in, get32(pb), get32(pb + 12), bsize, pb + 16, 0);
                 q += 16u + pad8(bsize);
             }
         }
@@ -2589,6 +2625,19 @@ int lv2_instance_text_set(struct lv2_instance *in, uint32_t j, const char *value
     atomic_store_explicit(&t->pending_full, 1, memory_order_release);
     lv2_why_set(why, "");
     return 0;
+}
+
+uint32_t lv2_instance_text_ask(struct lv2_instance *in, uint32_t j)
+{
+    if (!in || j >= in->plugin->n_texts)
+        return 0;
+    atomic_store_explicit(&in->texts[j].ask, 1, memory_order_release);
+    return atomic_load_explicit(&in->texts[j].out_seq, memory_order_acquire);
+}
+
+uint32_t lv2_instance_text_reports(const struct lv2_instance *in, uint32_t j)
+{
+    return in && j < in->plugin->n_texts ? atomic_load_explicit(&in->texts[j].out_seq, memory_order_acquire) : 0;
 }
 
 uint32_t lv2_instance_text_get(const struct lv2_instance *in, uint32_t j, char *buf, uint32_t size)

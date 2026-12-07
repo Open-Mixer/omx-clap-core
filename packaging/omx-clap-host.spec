@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 Name: omx-clap-host
-Version:        0.37.0
+Version:        0.38.2
 Release: 1%{?dist}
 License: GPL-3.0-or-later
 Summary: Use CLAP and LV2 plugins on a JACK or PipeWire rig, driven like mod-host
@@ -318,6 +318,30 @@ the English source sentence.
 # END langpacks
 
 %changelog
+* Thu Dec 03 2026 Pau Aliagas <linuxnow@gmail.com> - 0.38.2-1
+- The LV2 worker thread sleeps until a request is scheduled, no 1 ms poll
+  (plugin-hostd#377).
+- omx-clap-host --capabilities says chain_members=64, the most members of a
+  chain (plugin-hostd#390).
+- An instrument may head a chain, and two may share one as a layer (#300).
+
+* Wed Dec 02 2026 Pau Aliagas <linuxnow@gmail.com> - 0.38.1-1
+- ci: the field-dump checks read omx-contract at its v0.25.0 tag; the
+  pre-rename v3.20.0 tag is gone from omx-contract. No code change.
+
+* Tue Dec 01 2026 Pau Aliagas <linuxnow@gmail.com> - 0.38.0-1
+- An instance keeps its parameter contract at the symbols' own length
+  (#285): 64 B of symbol per parameter becomes rows and packed symbols;
+  omx_clap_host_param_by_symbol is new (OMX_CLAP_CORE_0.38). openmixer's
+  default strip as one linked CLAP: 78 184 -> 67 384 B of heap per lane.
+- A modulation or a gesture is a record of its own kind (#287): the 512 tags
+  (8 KB) an instance kept are gone; the same strip 67 384 -> 59 192 B of
+  heap per lane at 48, 96 and 192 kHz.
+- The hosted stage's output clamp only reads a leg already inside its
+  ceiling (#283); the bypass dry-path delay copies blocks (#279).
+- A minor of 0.M.m: an export is added, consumers rebuild against these
+  headers; libomx-clap stays libomx-clap.so.1.
+
 * Mon Nov 30 2026 Pau Aliagas <linuxnow@gmail.com> - 0.37.0-1
 - Each CLAP instance holds what its plugin declares (#277, ABI 23): the
   auxiliary ports of each side, their channels, the note input's storage and

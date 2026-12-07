@@ -4,6 +4,81 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- The in-process stage's fault trap (#319), what a host that runs plugins on its own audio thread needs before a
+  third-party plugin (an LV2 through the adapter as much as a CLAP) runs there. `omx_fault_trap_install` (once per
+  process) puts SIGSEGV, SIGBUS and SIGFPE handlers in (SA_SIGINFO, SA_ONSTACK, SA_NODEFER), each chaining to the one it replaced; `omx_fault_trap_thread_arm` gives the audio
+  thread its signal stack. An instance's process call then runs inside a guarded region: a SIGSEGV or SIGBUS at an
+  address inside that instance's own bounce mapping (its guard pages), or a SIGFPE, returns into the host
+  (siglongjmp), the stage is faulted `OMX_HOSTED_FAULT_TRAPPED` for good and carries dry from that block on, and stop,
+  deactivate, restart, activate and close never call the plugin again (close leaks it). Any other fault, and any fault
+  outside a guarded call, goes to the previous handler or the default action: the process dies. The handler allocates
+  nothing and takes no lock. `omx_clap_host_trapped` reads the signal and address, `omx_clap_host_fault_code` the
+  existing word (`hosting.stability.crashed-live-on-this-rig`; the non-finite and process-error faults answer theirs).
+  `omx-fault.lv2`, a -20 dB stereo pad whose run() faults on demand (its `fault` port: guard overrun, wild store,
+  divide by zero), ships as test-fixture sources with the devel package (`make -f fixtures.mk lv2-fault`).
+  `make test-fault-trap`, every arm in a child at 48 kHz / 128: overrun and divide CONTAINED, the faulting pad's lane
+  its input bit for bit in 400 of 400 blocks after the fault, the other pad -20.00 dB of its input before and after,
+  400 of 400 blocks run; the overrun's address in the faulting pad's own mapping (its upper guard page); a wild store
+  and the host's own NULL store NOT contained (SIGSEGV). `make test-fault-trap-sabotage`: built -DOMX_NO_TRAP the
+  overrun and divide children die by signals 11 and 8; the region test dropped, the wild store is swallowed. Red both.
+
+- `patch_get` of a file or text property answers the value the plugin holds, not the host's last write
+  (plugin-hostd#396): omx-clap-host asks the plugin (a `patch:Get` naming the property, `omx_clap_lv2_patch_text_ask`)
+  and waits for its answer, up to 200 ms. The adapter reads Sfizz's answer at last: its `automate` output lists
+  `patch:Message` and `sfizz:OSCBlob` and was taken for a notify port and never read, and its answer is a `sfizz:Notify`
+  object, read now for a text property. Sfizz through plugin-hostd: right after `patch_set` the answer is the file it
+  still plays (its default instrument), 120 ms later the new file once loaded; after `state_load` the restored file, where
+  `resp 0` with no path came back before. `make test-properties` arm asked (a twin of the fixture that behaves as Sfizz),
+  and three sabotage arms in `make test-properties-sabotage`.
+- An instrument heading a chain hears what reaches its declared audio input, as it does in a client of its own (#310):
+  the LSP Sampler and Multi-Sampler family read -12.0 dBFS at place=own and silence at place=chain on the Zynthian Pi,
+  their input handed silence since #300. Only an instrument after the head (a layer) is handed silence now.
+  `make test-chain-instrument` arm 7: synth-in fed 0.75 reads 0.750000 RMS own, 0.000000 heading a chain before,
+  0.750000 after; heading the gain 0.075000; sabotage arm instrument-head-input red.
+- An LV2 instance's worker thread sleeps until a request is scheduled (plugin-hostd#377): it waited on its semaphore
+  with a 1 ms timeout (workerPollUs) and woke about a thousand times a second to find its ring empty, 2.5 times per
+  48 kHz / 128 block for each LV2 plugin with a worker (sfizz, Guitarix, NAM, AIDA-X). Every push posts the semaphore,
+  so it now waits on the post alone; an instance whose semaphore could not be made still polls. lv2/tests/lv2_run_test's
+  `worker sleeps` arm: 0 wake-ups in 200 ms idle (188 with the timed wait put back), and a request after the sleep is
+  worked at once.
+- `omx-clap-host --capabilities` says how many members a chain holds, `chain_members=64` (OMX_CLAP_CHAIN_MEMBERS_MAX),
+  so plugin-hostd opens a next chain where one is full instead of having the 65th member refused (plugin-hostd#390).
+- An instrument may head a chain (#300), and two may share one (a layer): a synth followed by its effects runs in one
+  client. The library takes a member of no main input, its output summed with what reaches it at the wider width, and a
+  cycle of no input port; omx-clap-host feeds the head's midi_in to every instrument of the chain and hands an
+  instrument's declared audio input silence. An LV2 plugin of class lv2:InstrumentPlugin now has the CLAP feature
+  instrument (it had audio-effect), as the scan reports it.
+  `make test-chain-instrument`: synth -> x 0.1 reads 0.05567 RMS (-25.09 dBFS), two synths layered 0.11133; the line
+  answered -902 before.
+- A modulation or a gesture is a record of its own kind (#287): the CLAP event type rides in the record's padding (0 a
+  plain value) and the stage's event sink builds that event with the plugin's cookie, where the instance kept 512 tags
+  (8 KB) to rewrite a value event when the plugin read it. `omx_clap_param_push_kind` and `omx_hosted_queue_push_typed`
+  are the typed pushes; `struct omx_clap_param_tag` is gone and `struct omx_clap_param_in` keeps the stage's list only.
+  tests/clap_stage_test: a typed record becomes its kind with its cookie, a plain write in the same slot a lap later is
+  a value (red with the type left in the slot); tests/clap_host_test's modulation and gesture arms go red with every
+  record a value. openmixer's default strip as one linked CLAP: 67 384 -> 59 192 B of heap per lane at 48, 96 and
+  192 kHz.
+- An instance keeps its parameter contract at the symbols' own length (#285): rows of id, unit, scale, step and the
+  symbol's offset, the symbols packed after the fingerprint, where it kept a 64-byte symbol field per parameter.
+  omx_clap_host_param_meaning answers the same entry, byte for byte (tests/clap_host_test's contract arms; with every
+  offset 0 they go red). openmixer's default strip as one linked CLAP (193 parameters): 78 184 -> 67 384 B of heap
+  per lane at 48, 96 and 192 kHz. `struct omx_clap_instance.contract` is now `struct omx_clap_contract_row *`, the
+  library's own; `omx_clap_host_param_by_symbol` (new, OMX_CLAP_CORE_0.38) is how a host finds a parameter by its
+  contract symbol, as mod-host's effects.c now does.
+- The output clamp only reads a leg already inside its ceiling (#283): one integer pass over the bits (|x| <= c
+  exactly when the magnitude's bits are at most c's; a NaN's and an infinity's are above), which -O2 vectorizes, and
+  the clamp's own pass only when a sample is past it. Bit-identical: tests/hosted_clamp_test adds legs inside the
+  ceiling (left as they were) and one sample past it or one NaN at every position of legs of 1 to 131 frames (clamped,
+  the rest untouched); with the scan answering "inside" always it goes red. tests/hosted_cost_bench, stereo:
+  0.931 -> 0.711 ns per sample (the clamp's share 0.366 -> 0.144). openmixer's default strip as one linked CLAP,
+  callgrind at 48 kHz / 128: 109 242 -> 108 354 Ir per lane-block.
+- The bypass dry-path delay copies blocks, not samples (#279): the ring holds a block of slack beyond the delay
+  (frames + 1 + max_block), so a block is written whole and read whole, two copies per channel, where it was one sample
+  and one modulo at a time on every block of every latent instance, bypassed or not. Bit-identical: the stage and host
+  tests' alignment arms hold, and go red with the read moved one frame. openmixer's default strip (native stages + the
+  11 included FX bypassed), callgrind at 48 kHz / 128: 121 597 -> 107 836 Ir per lane-block (-11 %), +3 KB of ring per
+  lane. A block longer than the slack runs in pieces no longer than the delay. `omx_clap_bypass_delay_set_slack`,
+  `omx_clap_bypass_delay_floats_slack`; `omx_clap_bypass_delay_set` is the no-slack form.
 - An instance holds what its plugin declares (#277, ABI 23): the auxiliary ports of each side, their channels, the note
   input's block storage and ids, the note output's ring and the meter declarations are sized from the plugin's own
   description, at open, never to the limits (64 auxiliary ports of 64 channels a side, a note input every plugin may

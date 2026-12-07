@@ -28,7 +28,7 @@ env:
   # behind plugin-hostd's daemon (pins, a chain's crash drill) are plugin-hostd's, run there against the installed
   # omx-clap-host and omx-clap-host-tests.
   # omx-contract's reader, render and install script, which data/ is read back through, from this release tag
-  OMX_CONTRACT_REF: v3.20.0
+  OMX_CONTRACT_REF: v0.25.0
 
 # Two tiers (owner ruling 2026-11-09: heavy workflows on tags, pull requests quick). A pull request runs the plain test
 # tier and one package arm (fc45 x86_64, trixie arm64). The sanitizer tiers (address, thread), every sabotage of a guard,
@@ -684,8 +684,9 @@ jobs:
             make test-chain-host
             make test-chain-identity
             make test-chain-host-stall
+            make test-chain-instrument
           else
-            echo "::warning::test-chain-host, test-chain-identity and test-chain-host-stall SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
+            echo "::warning::test-chain-host, test-chain-identity, test-chain-host-stall and test-chain-instrument SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
           fi
 
       # The chain's members walked on JACK's thread while the control thread joins, frees and lets go of members, the
@@ -899,11 +900,13 @@ jobs:
             files "$rpm" > files.txt
             printf '%s\n' '/usr/lib*/libomx-clap.so' '/usr/lib*/pkgconfig/omx-clap.pc' /usr/include/omx-clap-host/clap_host.h \
               /usr/include/omx-clap-host/clap_host_limits.h /usr/include/omx-clap-host/omx_clap_vocabulary.h /usr/include/omx-clap-host/omx_param_units.h /usr/include/omx-clap-host/omx_param_unit_ids.h /usr/include/omx-clap-host/omx_param_scales.h /usr/include/omx-clap-host/hosted_stage_limits.h /usr/include/omx-clap-host/clap_stage.h /usr/include/omx-clap-host/hosted_stage.h \
-              /usr/include/omx-clap-host/clap_host_extensions.h /usr/include/omx-clap-host/omx_clap_ext.h /usr/include/omx-clap-host/omx_msgring.h /usr/include/omx-clap-host/clap_meters.h /usr/include/omx-clap-host/omx_clap_raw.h /usr/include/omx-clap-host/omx_clap_midi.h /usr/include/omx-clap-host/clap_chain.h /usr/include/omx-clap-host/abi_guard.h \
+              /usr/include/omx-clap-host/clap_host_extensions.h /usr/include/omx-clap-host/omx_clap_ext.h /usr/include/omx-clap-host/omx_msgring.h /usr/include/omx-clap-host/clap_meters.h /usr/include/omx-clap-host/omx_clap_raw.h /usr/include/omx-clap-host/omx_clap_midi.h /usr/include/omx-clap-host/clap_chain.h /usr/include/omx-clap-host/abi_guard.h /usr/include/omx-clap-host/fault_trap.h \
               /usr/share/omx-clap/omx-clap.map \
               /usr/share/omx-clap/fixtures/fault_clap.c /usr/share/omx-clap/fixtures/fixtures.mk /usr/share/omx-clap/fixtures/lv2_worker_gain.c \
               /usr/share/omx-clap/fixtures/lv2_worker_gain.h /usr/share/omx-clap/fixtures/omx-worker-gain.lv2/manifest.ttl \
               /usr/share/omx-clap/fixtures/omx-worker-gain.lv2/omx-worker-gain.ttl \
+              /usr/share/omx-clap/fixtures/lv2_fault.c /usr/share/omx-clap/fixtures/lv2_fault.h \
+              /usr/share/omx-clap/fixtures/omx-fault.lv2/manifest.ttl /usr/share/omx-clap/fixtures/omx-fault.lv2/omx-fault.ttl \
               /usr/share/omx-clap/rt-gate/graphs/clap_chain.ci /usr/share/omx-clap/rt-gate/graphs/clap_host.ci /usr/share/omx-clap/rt-gate/graphs/idle_hold.ci \
               /usr/share/omx-clap/rt-gate/graphs/lv2_clap.ci /usr/share/omx-clap/rt-gate/graphs/lv2_features.ci /usr/share/omx-clap/rt-gate/graphs/lv2_instance.ci \
               /usr/share/omx-clap/rt-gate/graphs/lv2_rtmempool.ci /usr/share/omx-clap/rt-gate/graphs/lv2_world.ci /usr/share/omx-clap/rt-gate/graphs/thread_pool.ci \

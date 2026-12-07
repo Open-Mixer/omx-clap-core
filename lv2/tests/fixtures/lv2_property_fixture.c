@@ -31,6 +31,12 @@
  *                                         gives it; without it the path is not stored) and the label, and its restore
  *                                         reads the file again.
  *
+ *   urn:openmixer:test:property-fixture#asked   the same, as Sfizz behaves (plugin-hostd#396): a set is not echoed, the
+ *                                         path is the plugin's only once work_response() has read its file, and a
+ *                                         patch:Get is answered with an object of its own type, FX_NOTIFY, carrying
+ *                                         patch:property and patch:value (Sfizz's sfizz:Notify). Its gainfile is
+ *                                         writable and not readable, its label readable.
+ *
  * Nothing is allocated or locked in run().
  */
 
@@ -51,13 +57,15 @@
 #define FX_URI "urn:openmixer:test:property-fixture"
 #define FX_GAINFILE FX_URI "#gainfile"
 #define FX_LABEL FX_URI "#label"
+#define FX_ASKED_URI FX_URI "#asked"
+#define FX_NOTIFY FX_URI "#Notify"
 #define FX_TEXT_MAX 4096u
 
 struct urids
 {
     LV2_URID atom_path, atom_string, atom_float, atom_object, atom_sequence, atom_urid;
     LV2_URID patch_set, patch_get, patch_property, patch_value;
-    LV2_URID gainfile, label;
+    LV2_URID gainfile, label, notify;
 };
 
 struct fx
@@ -77,6 +85,9 @@ struct fx
     char label[FX_TEXT_MAX];
     uint32_t label_len;
     int echo_path, echo_label;      // a set or a Get to answer on patch_out in this run
+    int asked;                      // the #asked twin: no echo, the path the plugin's once loaded, Gets answered FX_NOTIFY
+    char loading[FX_TEXT_MAX];      // #asked: the path set, until work_response() makes it the plugin's
+    uint32_t loading_len;
 };
 
 /* the dB a file holds, read on the worker's thread or at restore; 0 dB for a file that cannot be read */
@@ -99,7 +110,6 @@ static LV2_Handle instantiate(const LV2_Descriptor *d, double rate, const char *
     struct fx *p = calloc(1, sizeof(*p));
     uint32_t i;
 
-    (void)d;
     (void)rate;
     (void)bundle;
     if (!p)
@@ -130,6 +140,8 @@ static LV2_Handle instantiate(const LV2_Descriptor *d, double rate, const char *
     p->u.patch_value = p->map->map(p->map->handle, LV2_PATCH__value);
     p->u.gainfile = p->map->map(p->map->handle, FX_GAINFILE);
     p->u.label = p->map->map(p->map->handle, FX_LABEL);
+    p->u.notify = p->map->map(p->map->handle, FX_NOTIFY);
+    p->asked = strcmp(d->URI, FX_ASKED_URI) == 0;
     lv2_atom_forge_init(&p->forge, p->map);
     p->gain = 1.0f;
     return p;
@@ -168,7 +180,9 @@ static void forge_set(struct fx *p, LV2_URID property, LV2_URID type, const char
 {
     LV2_Atom_Forge_Frame frame;
 
-    if (!lv2_atom_forge_frame_time(&p->forge, 0) || !lv2_atom_forge_object(&p->forge, &frame, 0, p->u.patch_set))
+    // the #asked twin answers with its own object type, as Sfizz answers with sfizz:Notify
+    if (!lv2_atom_forge_frame_time(&p->forge, 0)
+        || !lv2_atom_forge_object(&p->forge, &frame, 0, p->asked ? p->u.notify : p->u.patch_set))
         return;
     lv2_atom_forge_key(&p->forge, p->u.patch_property);
     lv2_atom_forge_urid(&p->forge, property);
@@ -208,7 +222,13 @@ static void run(LV2_Handle h, uint32_t frames)
             lv2_atom_object_get(obj, p->u.patch_property, &property, p->u.patch_value, &value, 0);
             if (!property || property->type != p->u.atom_urid || !value)
                 continue;
-            if (((const LV2_Atom_URID *)property)->body == p->u.gainfile && value->type == p->u.atom_path)
+            if (((const LV2_Atom_URID *)property)->body == p->u.gainfile && value->type == p->u.atom_path && p->asked)
+            {
+                // #asked: the path is the plugin's only once its file is read; nothing is echoed
+                keep_text(p->loading, &p->loading_len, value);
+                p->schedule->schedule_work(p->schedule->handle, p->loading_len + 1u, p->loading);
+            }
+            else if (((const LV2_Atom_URID *)property)->body == p->u.gainfile && value->type == p->u.atom_path)
             {
                 keep_text(p->path, &p->path_len, value);
                 // the path to the worker, which reads the file off the audio thread
@@ -255,6 +275,12 @@ static LV2_Worker_Status work_response(LV2_Handle h, uint32_t size, const void *
         return LV2_WORKER_ERR_UNKNOWN;
     memcpy(&db, data, sizeof(db));
     p->gain = powf(10.0f, db / 20.0f);
+    // #asked: the file read, its path is now the plugin's (work_response runs on the audio thread, as run() does)
+    if (p->asked)
+    {
+        memcpy(p->path, p->loading, p->loading_len + 1u);
+        p->path_len = p->loading_len;
+    }
     return LV2_WORKER_SUCCESS;
 }
 
@@ -334,5 +360,9 @@ static const void *extension_data(const char *uri)
 static void cleanup(LV2_Handle h) { free(h); }
 
 static const LV2_Descriptor g_descriptor = { FX_URI, instantiate, connect_port, NULL, run, NULL, cleanup, extension_data };
+static const LV2_Descriptor g_asked = { FX_ASKED_URI, instantiate, connect_port, NULL, run, NULL, cleanup, extension_data };
 
-LV2_SYMBOL_EXPORT const LV2_Descriptor *lv2_descriptor(uint32_t index) { return index == 0 ? &g_descriptor : NULL; }
+LV2_SYMBOL_EXPORT const LV2_Descriptor *lv2_descriptor(uint32_t index)
+{
+    return index == 0 ? &g_descriptor : index == 1 ? &g_asked : NULL;
+}

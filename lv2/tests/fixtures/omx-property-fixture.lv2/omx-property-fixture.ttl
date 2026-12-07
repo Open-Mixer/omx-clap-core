@@ -18,6 +18,11 @@ fx:gainfile
     rdfs:range atom:Path ;
     rdfs:label "Gain file" .
 
+fx:Notify
+    a rdfs:Class ;
+    rdfs:label "Notify" ;
+    rdfs:comment "the #asked twin's answer to a patch:Get, as Sfizz answers with sfizz:Notify" .
+
 fx:label
     a lv2:Parameter ;
     rdfs:range atom:String ;
@@ -42,4 +47,27 @@ fx:label
     ] , [
         a atom:AtomPort , lv2:OutputPort ; atom:bufferType atom:Sequence ; atom:supports patch:Message ;
         rsz:minimumSize 8192 ; lv2:designation lv2:control ; lv2:index 3 ; lv2:symbol "patch_out" ; lv2:name "Patch out"
+    ] .
+
+# the #asked twin: Sfizz's way (plugin-hostd#396): the path is not echoed and is the plugin's once its file is read, a
+# patch:Get is answered with fx:Notify, and the path is writable and not readable
+<urn:openmixer:test:property-fixture#asked>
+    a lv2:Plugin , lv2:AmplifierPlugin ;
+    doap:name "openmixer property fixture, asked" ;
+    doap:license <https://www.gnu.org/licenses/gpl-3.0.html> ;
+    lv2:requiredFeature urid:map , work:schedule ;
+    lv2:optionalFeature state:mapPath ;
+    lv2:extensionData work:interface , state:interface ;
+    patch:writable fx:gainfile , fx:label ;
+    patch:readable fx:label ;
+    lv2:port [
+        a atom:AtomPort , lv2:OutputPort ; atom:bufferType atom:Sequence ; atom:supports patch:Message , fx:Notify ;
+        rsz:minimumSize 8192 ; lv2:designation lv2:control ; lv2:index 3 ; lv2:symbol "patch_out" ; lv2:name "Patch out"
+    ] , [
+        a lv2:AudioPort , lv2:InputPort ; lv2:index 0 ; lv2:symbol "in" ; lv2:name "In"
+    ] , [
+        a lv2:AudioPort , lv2:OutputPort ; lv2:index 1 ; lv2:symbol "out" ; lv2:name "Out"
+    ] , [
+        a atom:AtomPort , lv2:InputPort ; atom:bufferType atom:Sequence ; atom:supports patch:Message ;
+        rsz:minimumSize 8192 ; lv2:designation lv2:control ; lv2:index 2 ; lv2:symbol "patch_in" ; lv2:name "Patch in"
     ] .

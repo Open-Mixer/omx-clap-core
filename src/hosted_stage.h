@@ -89,8 +89,10 @@ enum omx_hosted_fault
 {
     OMX_HOSTED_FAULT_NONE = 0,
     OMX_HOSTED_FAULT_NONFINITE = 1,     ///< non-finite output blocks struck the counter out
-    OMX_HOSTED_FAULT_PROCESS_ERROR = 2  ///< CLAP_PROCESS_ERROR blocks struck the counter out: the plugin did not run
+    OMX_HOSTED_FAULT_PROCESS_ERROR = 2, ///< CLAP_PROCESS_ERROR blocks struck the counter out: the plugin did not run
                                         ///< the block (its own refusal, or a host fault its log names), never its output
+    OMX_HOSTED_FAULT_TRAPPED = 3        ///< the plugin faulted inside its process call and the fault trap contained it
+                                        ///< (fault_trap.h): at once, no strike count; the host calls nothing of it again
 };
 
 /** What one block was, for omx_hosted_run_end_why. */
@@ -98,7 +100,9 @@ enum omx_hosted_block
 {
     OMX_HOSTED_BLOCK_USABLE = 1,        ///< finite output: delivered
     OMX_HOSTED_BLOCK_NONFINITE = 0,     ///< non-finite output: discarded, struck
-    OMX_HOSTED_BLOCK_ERROR = -1         ///< CLAP_PROCESS_ERROR: discarded, struck apart
+    OMX_HOSTED_BLOCK_ERROR = -1,        ///< CLAP_PROCESS_ERROR: discarded, struck apart
+    OMX_HOSTED_BLOCK_TRAPPED = -2       ///< the process call faulted and the trap contained it: discarded, the stage
+                                        ///< already faulted OMX_HOSTED_FAULT_TRAPPED, nothing struck
 };
 
 /**
@@ -150,10 +154,11 @@ enum omx_hosted_verdict
 };
 
 /** One queued parameter write: a CLAP param id (or an LV2 control's index), its value in the plugin's own units, the
- * cookie get_info returned for the id. */
+ * cookie get_info returned for the id, and the kind of event it becomes. */
 struct omx_hosted_param_record
 {
     uint32_t id;                ///< the CLAP param id, or the LV2 control's index
+    uint32_t type;              ///< 0, a plain value; else the CLAP event type it becomes (a modulation, a gesture)
     double value;               ///< the value in the plugin's own units
     void *cookie;               ///< what get_info returned for the id
 };
@@ -180,8 +185,39 @@ static inline void omx_hosted_count(_Atomic uint32_t *c, uint32_t by)
     atomic_store_explicit(c, atomic_load_explicit(c, memory_order_relaxed) + by, memory_order_relaxed);
 }
 
+/** 1 when every sample of the leg lies inside [-c, c] (a NaN does not): a read-only scan, nothing written. On the bits:
+ * |x| <= c exactly when the magnitude's bits are at most c's (a NaN's and an infinity's are above any finite c's), and
+ * both below 2^31, so c's bits less the sample's borrow into bit 31 for every sample outside. Integer and, sub and or in
+ * fixed runs of 16: an engine's -O2 vectorizes it. */
+static inline int omx_hosted_within(const float *b, uint32_t n, float c)
+{
+    enum { RUN = 16 };
+    uint32_t cb;
+    uint32_t out = 0;
+    uint32_t i = 0;
+    uint32_t j;
+
+    memcpy(&cb, &c, sizeof cb);
+    for (; i + RUN <= n; i += RUN)
+        for (j = 0; j < RUN; j++)
+        {
+            uint32_t u;
+            memcpy(&u, &b[i + j], sizeof u);
+            out |= cb - (u & 0x7fffffffu);
+        }
+    for (; i < n; i++)
+    {
+        uint32_t u;
+        memcpy(&u, &b[i], sizeof u);
+        out |= cb - (u & 0x7fffffffu);
+    }
+    return (out >> 31) == 0u;
+}
+
 /** Clamp one leg to the ceiling, returning how many samples it moved. Branch-free: fminf(fmaxf(x, -c), c) bit for bit
- * with no libm call a sample (a NaN, which the non-finite guard strikes first, reads a ceiling). Fixed runs of 16, which an engine's -O2 vectorizes. */
+ * with no libm call a sample (a NaN, which the non-finite guard strikes first, reads a ceiling). Fixed runs of 16, which an engine's -O2 vectorizes.
+ * A leg already inside the ceiling, every block of a sane plugin, is only read (omx_hosted_within): the clamp would
+ * write each sample back as it was and move none. */
 static inline uint32_t omx_hosted_clamp(float *b, uint32_t n)
 {
     enum { RUN = 16 };
@@ -191,6 +227,8 @@ static inline uint32_t omx_hosted_clamp(float *b, uint32_t n)
     uint32_t i = 0;
     uint32_t j;
 
+    if (omx_hosted_within(b, n, c))
+        return 0;
     for (; i + RUN <= n; i += RUN)
     {
         float *const run = b + i;
@@ -348,6 +386,12 @@ static inline void omx_hosted_run_end_why(struct omx_hosted_stage *h, int block,
     const float *wet_r;
 
     omx_hosted_count(&h->runs, 1);
+    if (block == OMX_HOSTED_BLOCK_TRAPPED)
+    {
+        // the trap faulted the stage already: the lane holds the dry block, and the body is dry from here on
+        atomic_store_explicit(&h->rendered_wet, 0, memory_order_release);
+        return;
+    }
     if (block != OMX_HOSTED_BLOCK_USABLE)
     {
         // a process error is counted and struck apart from non-finite output: the plugin did not run the block, so
@@ -431,8 +475,10 @@ static inline int omx_hosted_queue_init(struct omx_hosted_param_queue *q, struct
     return 0;
 }
 
-/** Control thread: enqueue one write. -1 when the ring is full or unbound. */
-static inline int omx_hosted_queue_push(struct omx_hosted_param_queue *q, uint32_t id, double value, void *cookie)
+/** Control thread: enqueue one record of `type` (0, a plain value; else the CLAP event type it becomes). -1 when the
+ * ring is full or unbound. */
+static inline int omx_hosted_queue_push_typed(struct omx_hosted_param_queue *q, uint32_t id, uint32_t type, double value,
+                                              void *cookie)
 {
     const uint32_t tail = atomic_load_explicit(&q->tail, memory_order_relaxed);
     const uint32_t head = atomic_load_explicit(&q->head, memory_order_acquire);
@@ -442,10 +488,17 @@ static inline int omx_hosted_queue_push(struct omx_hosted_param_queue *q, uint32
         return -1;
     r = &q->recs[tail & (q->cap - 1u)];
     r->id = id;
+    r->type = type;
     r->value = value;
     r->cookie = cookie;
     atomic_store_explicit(&q->tail, tail + 1u, memory_order_release);
     return 0;
+}
+
+/** Control thread: enqueue one plain write. -1 when the ring is full or unbound. */
+static inline int omx_hosted_queue_push(struct omx_hosted_param_queue *q, uint32_t id, double value, void *cookie)
+{
+    return omx_hosted_queue_push_typed(q, id, 0u, value, cookie);
 }
 
 /** RT: pop up to `max` records, handing each to `sink(ctx, record)` in order. Returns how many were handed over; the

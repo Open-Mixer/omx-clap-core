@@ -2228,20 +2228,15 @@ static const clap_event_header_t *param_in_get(const struct clap_input_events *l
     if (index < in->prop_n)
         return &in->prop_ev.header;   // time 0: before every event of the stage's list
     h = p->stage_in.get(&p->stage_in, index - in->prop_n);
-    clap_event_param_value_t *e;
-    const struct omx_clap_param_tag *tag;
-
-    if (!h || h->space_id != CLAP_CORE_EVENT_SPACE_ID || h->type != CLAP_EVENT_PARAM_VALUE)
-        return h;
-    e = (clap_event_param_value_t *)h;
-    tag = (const struct omx_clap_param_tag *)e->cookie;
-    if (tag < &p->tag[0] || tag >= &p->tag[2 * OMX_HOSTED_STAGE_PARAM_QUEUE_DEPTH])
-        return h;
-    e->cookie = tag->cookie;
-    e->header.type = (uint16_t)tag->type;
-    if (tag->type != CLAP_EVENT_PARAM_MOD)
-        e->header.size = sizeof(clap_event_param_gesture_t);
     return h;
+}
+
+/* whether the instance's plugin faulted in a call the trap contained (fault_trap.h): the record outlives the stage, which a
+ * deactivate and an activate set up afresh, so the plugin is never called again either way */
+static int instance_trapped(const struct omx_clap_instance *in)
+{
+    return atomic_load_explicit(&((struct omx_clap_instance *)(uintptr_t)in)->trap_signo, memory_order_acquire) != 0
+           || omx_clap_stage_trapped(&in->stage);
 }
 
 /* Blocks of max_block floats in one mapping with a guard page at each end, as many as the port description needs: one
@@ -2373,16 +2368,16 @@ static void arm_bypass_delay(struct omx_clap_instance *in, uint32_t frames)
     struct omx_clap_bypass_delay *const d = &in->bypass_delay;
     // a ring for each leg of the two-leg lane too, which a mono main output still feeds both of
     const uint32_t channels = in->main_out.channels > 2u ? in->main_out.channels : 2u;
-    const size_t floats = omx_clap_bypass_delay_floats(channels, frames);
+    const size_t floats = omx_clap_bypass_delay_floats_slack(channels, frames, in->max_block);
     struct omx_clap_role role;
     float *ring = NULL, *old;
 
-    if (floats ? frames == d->frames && channels == d->channels : d->ring == NULL)
+    if (floats ? frames == d->frames && channels == d->channels && d->cap == frames + 1u + in->max_block : d->ring == NULL)
         return;     // the ring already serves this latency: nothing to rearm
     if (floats && !(ring = calloc(floats, sizeof(float))))
         return;
     omx_clap_host_take_role(in, &role);
-    old = omx_clap_bypass_delay_set(d, ring, channels, frames);
+    old = omx_clap_bypass_delay_set_slack(d, ring, channels, frames, in->max_block);
     omx_clap_host_release_role(in, &role, role.state);
     free(old);
 }
@@ -2664,22 +2659,29 @@ int omx_clap_host_param_contract(struct omx_clap_instance *in, uint32_t *version
 int omx_clap_host_param_meaning(struct omx_clap_instance *in, clap_id id, struct omx_clap_param_meaning *meaning)
 {
     const struct pc_contract c = { in->contract, in->contract_count, in->contract_version, "" };
-    const omx_clap_param_contract_entry_t *entry = pc_entry(&c, id);
+    omx_clap_param_contract_entry_t entry;
     clap_param_info_t info;
 
-    if (!entry || info_of(in, id, &info) != 0)
+    if (pc_entry(&c, id, &entry) != 0 || info_of(in, id, &info) != 0)
         return -1;
     memset(meaning, 0, sizeof(*meaning));
     meaning->id = id;
-    memcpy(meaning->symbol, entry->symbol, sizeof(meaning->symbol));
-    meaning->unit = entry->unit;
-    meaning->scale = entry->scale;
-    meaning->step = entry->step;
+    memcpy(meaning->symbol, entry.symbol, sizeof(meaning->symbol));
+    meaning->unit = entry.unit;
+    meaning->scale = entry.scale;
+    meaning->step = entry.step;
     meaning->min = info.min_value;
     meaning->max = info.max_value;
     meaning->def = info.default_value;
     meaning->flags = info.flags;
     return 0;
+}
+
+int omx_clap_host_param_by_symbol(const struct omx_clap_instance *in, const char *symbol, clap_id *id)
+{
+    const struct pc_contract c = { in->contract, in->contract_count, in->contract_version, "" };
+
+    return pc_by_symbol(&c, symbol, id);
 }
 
 int omx_clap_host_param_described(struct omx_clap_instance *in, clap_id id, struct omx_clap_param_meaning *meaning)
@@ -3512,6 +3514,8 @@ int omx_clap_host_open_timed(const char *path, const char *id, unsigned timeout_
 
 void omx_clap_host_close(struct omx_clap_instance *in)
 {
+    const int trapped = in && instance_trapped(in);
+
     if (!in)
         return;
     free(in->prop_buf);
@@ -3519,13 +3523,44 @@ void omx_clap_host_close(struct omx_clap_instance *in)
     omx_clap_host_stop(in);
     if (in->active)
         omx_clap_host_deactivate(in);
-    omx_abi_g(OMX_ABI_GUARD_OF(in), "destroy", (const void *)in->plugin->destroy, OMX_ABI_A(in->plugin), 0, 0, 0, 0, 0);
+    // a plugin that faulted in a call the trap contained may hold anything (a lock, a half-written list): it is never
+    // called again, so it is not destroyed and its binary stays loaded; the host's side of the instance is freed
+    if (!trapped)
+        omx_abi_g(OMX_ABI_GUARD_OF(in), "destroy", (const void *)in->plugin->destroy, OMX_ABI_A(in->plugin), 0, 0, 0, 0, 0);
     unoffered_forget(in);
-    binary_unref(in->bin);
+    if (!trapped)
+        binary_unref(in->bin);
     free(in->shadow);
     free(in->contract);
     capacity_free(in);
     free(in);
+}
+
+int omx_clap_host_trapped(const struct omx_clap_instance *in, struct omx_fault_trap_info *out)
+{
+    const int signo = in ? atomic_load_explicit(&((struct omx_clap_instance *)(uintptr_t)in)->trap_signo, memory_order_acquire) : 0;
+
+    if (!signo)
+        return 0;
+    out->signo = signo;
+    out->code = in->trap_code;
+    out->addr = in->trap_addr;
+    return 1;
+}
+
+const char *omx_clap_host_fault_code(const struct omx_clap_instance *in)
+{
+    switch (in ? atomic_load_explicit(&((struct omx_clap_instance *)(uintptr_t)in)->stage.h.fault, memory_order_acquire) : 0u)
+    {
+        case OMX_HOSTED_FAULT_TRAPPED:
+            return CLAP_HOST_CODE_CRASHED_LIVE;
+        case OMX_HOSTED_FAULT_NONFINITE:
+            return CLAP_HOST_CODE_OUTPUT_NON_FINITE;
+        case OMX_HOSTED_FAULT_PROCESS_ERROR:
+            return OMX_HOSTING_CLAP_PROCESS_ERROR;
+        default:
+            return NULL;
+    }
 }
 
 
@@ -3665,6 +3700,11 @@ int omx_clap_host_activate(struct omx_clap_instance *in, double rate, uint32_t m
 
     if (!in || in->active || max_block == 0)
         return -1;
+    if (instance_trapped(in))
+    {
+        why_set(why, CLAP_HOST_CODE_CRASHED_LIVE);  // a plugin the trap caught faulting is not activated again
+        return -1;
+    }
     if (in->main_out.channels == 0)
     {
         why_set(why, CLAP_HOST_CODE_NO_AUDIO_OUTPUT);           // a description a layout request left empty
@@ -3871,7 +3911,7 @@ void omx_clap_host_stop(struct omx_clap_instance *in)
     {
         in->audio_thread = pthread_self();
         in->audio_role_held = 1;
-        if (in->plugin->stop_processing)
+        if (in->plugin->stop_processing && !instance_trapped(in))
             omx_abi_g(OMX_ABI_GUARD_OF(in), "stop_processing", (const void *)in->plugin->stop_processing, OMX_ABI_A(in->plugin), 0, 0, 0, 0, 0);
     }
     in->audio_role_held = 0;
@@ -3902,8 +3942,8 @@ int omx_clap_host_restart(struct omx_clap_instance *in)
     const pthread_t thread = in->audio_thread;
     const int held = in->audio_role_held;
 
-    if (!in->active)
-        return -1;
+    if (!in->active || instance_trapped(in))
+        return -1;      // a plugin the trap caught faulting is not activated again
     atomic_store_explicit(&in->restart_requested, 0u, memory_order_relaxed);
     if (wait_stopped(in) != 0)
         return -1;
@@ -3926,7 +3966,8 @@ void omx_clap_host_deactivate(struct omx_clap_instance *in)
 
     if (!in || !in->active)
         return;
-    omx_abi_g(OMX_ABI_GUARD_OF(in), "deactivate", (const void *)in->plugin->deactivate, OMX_ABI_A(in->plugin), 0, 0, 0, 0, 0);
+    if (!instance_trapped(in))    // a plugin the trap caught faulting is never called again
+        omx_abi_g(OMX_ABI_GUARD_OF(in), "deactivate", (const void *)in->plugin->deactivate, OMX_ABI_A(in->plugin), 0, 0, 0, 0, 0);
     __atomic_store_n(&in->active, 0, __ATOMIC_RELEASE);
     if (in->idle_held)
     {
@@ -4643,22 +4684,15 @@ uint32_t omx_clap_host_param_events_dropped(const struct omx_clap_instance *in)
     return atomic_load_explicit(&in->param_out.dropped, memory_order_relaxed);
 }
 
-/* a modulation or a gesture of the host: queued like a write, after the same checks, its cookie the tag of the ring
- * position it takes (the control thread is the ring's one producer, so the position is the tail it reads), and no
- * shadow: the set value is what it was */
+/* a modulation or a gesture of the host: queued like a write, after the same checks, a record of its own kind carrying
+ * the plugin's cookie, and no shadow: the set value is what it was */
 static int param_push_tagged(struct omx_clap_instance *in, clap_id id, uint32_t type, double value, uint32_t needs)
 {
     clap_param_info_t info;
-    struct omx_clap_param_tag *tag;
-    uint32_t tail;
 
     if (info_of(in, id, &info) != 0 || !is_row(&info) || (info.flags & needs) != needs || !in->active)
         return -1;
-    tail = atomic_load_explicit(&in->stage.queue.tail, memory_order_relaxed);
-    tag = &in->param_in.tag[tail & (2 * OMX_HOSTED_STAGE_PARAM_QUEUE_DEPTH - 1u)];
-    tag->type = type;
-    tag->cookie = info.cookie;
-    return omx_clap_param_push(&in->stage, id, value, tag);
+    return omx_clap_param_push_kind(&in->stage, id, (uint16_t)type, value, info.cookie);
 }
 
 int omx_clap_host_param_modulate(struct omx_clap_instance *in, clap_id id, double amount)

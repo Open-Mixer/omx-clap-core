@@ -448,6 +448,9 @@ int lv2_world_load_data(const char *path);
 uint32_t lv2_bundle_count(const struct lv2_bundle *bundle);
 const char *lv2_bundle_uri(const struct lv2_bundle *bundle, uint32_t index);
 const char *lv2_bundle_name(const struct lv2_bundle *bundle, uint32_t index);
+/* whether the plugin at `index` is an lv2:InstrumentPlugin by its data (rdf:type): its descriptor's CLAP feature is then
+ * "instrument", not "audio-effect"; 0 for an index past the bundle's plugins */
+int lv2_bundle_instrument(const struct lv2_bundle *bundle, uint32_t index);
 
 /* one preset of a bundle: the plugin it applies to, its URI (the load key clap.preset-load takes) and its label; return
  * nonzero to stop the listing */
@@ -658,8 +661,19 @@ uint32_t lv2_plugin_text_limit(const struct lv2_plugin *p);
  * previous write waits for its block. */
 int lv2_instance_text_set(struct lv2_instance *in, uint32_t j, const char *value, char why[LV2_CORE_WHY_MAX]);
 
-/* [main] Text property `j` as the plugin last reported it in a patch:Set or patch:Put, else as the host last wrote
- * it, else empty: its length without the NUL, and as much of it as fits `size` (NUL-terminated) in `buf`. */
+/* [main] Ask the plugin for text property `j`: a patch:Get naming it at frame 0 of the next block that runs, which a
+ * plugin answers with the value it holds (a patch:Set, or an object of its own type with the same patch:property and
+ * patch:value). Returns the report count before the ask (lv2_instance_text_reports); a report after it changes the
+ * count. Nothing waits here: a host that runs the blocks on another thread waits for the count to move. 0 past the
+ * properties. */
+uint32_t lv2_instance_text_ask(struct lv2_instance *in, uint32_t j);
+
+/* [main] A count that moves with each value the plugin reports for text property `j`: 0 while it never reported one,
+ * odd while a report is being copied. */
+uint32_t lv2_instance_text_reports(const struct lv2_instance *in, uint32_t j);
+
+/* [main] Text property `j` as the plugin last reported it (a patch:Set, a patch:Put, or the answer to a patch:Get),
+ * else as the host last wrote it, else empty: its length without the NUL, and as much of it as fits `size` (NUL-terminated) in `buf`. */
 uint32_t lv2_instance_text_get(const struct lv2_instance *in, uint32_t j, char *buf, uint32_t size);
 
 /* Block until the worker has serviced every pending request (a test pins the schedule with it). */

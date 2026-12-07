@@ -105,6 +105,44 @@ No block went over its budget and no wait was late in any run. "Helper busy" is 
 the run's wall time. The 512-frame load of 48 voices, 6.6 ms of the 10.7 ms block serial, takes 1.7 ms on the pool.
 
 
+### Again with omx-clap-core 0.36.0
+
+The same Pi 5 (Zynthian, Debian 13, kernel 6.18.50+rpt-rpi-2712) and the same bench, `tests/thread_pool_bench` and
+`tests/fake_pool.clap` built natively from the v0.36.0 tag with the Pi's gcc, 16 tasks a block, the audio thread at
+SCHED_FIFO 70 on core 0 and the three helpers on cores 1 to 3, Zynthian and its JACK stopped. First the old method under
+the old governor, `powersave`, 10 s a cell, against the first measurement (mean, p99 in µs):
+
+| voices/task | frames | budget | off mean | off p99 | on mean | on p99 | speed-up | helper busy | first measurement off / on mean |
+|---|---|---|---|---|---|---|---|---|---|
+| 8  | 128 | 2667  | 265.0  | 265.7  | 79.6   | 80.7   | 3.3x | 2.5% each | 263.6 / 81.7 |
+| 8  | 256 | 5333  | 531.7  | 544.1  | 153.6  | 174.7  | 3.5x | 2.5% each | 527.9 / 155.9 |
+| 8  | 512 | 10667 | 1036.5 | 1040.0 | 290.0  | 292.2  | 3.6x | 2.4% each | 1035.3 / 289.5 |
+| 24 | 128 | 2667  | 781.3  | 784.3  | 208.6  | 209.8  | 3.7x | 7.3% each | 780.6 / 212.9 |
+| 24 | 256 | 5333  | 1583.6 | 1594.2 | 415.4  | 431.0  | 3.8x | 7.4% each | 1583.4 / 418.7 |
+| 24 | 512 | 10667 | 3236.3 | 3249.9 | 839.9  | 844.7  | 3.9x | 7.5% each | 3242.2 / 845.6 |
+| 48 | 128 | 2667  | 1662.3 | 1673.0 | 429.5  | 430.7  | 3.9x | 15.6% each | 1660.9 / 432.3 |
+| 48 | 256 | 5333  | 3335.6 | 3344.6 | 854.4  | 857.8  | 3.9x | 15.6% each | 3335.5 / 857.9 |
+| 48 | 512 | 10667 | 6609.0 | 6623.1 | 1683.4 | 1690.6 | 3.9x | 15.4% each | 6603.3 / 1686.6 |
+
+The figures are the first measurement's to within 2 %: the pool and the core did not change what a block costs. No block
+went over its budget.
+
+Then Zynthian's quantum for ten minutes a cell (112 500 blocks), governor `performance`, with the tail of the
+distribution against the deadline (µs):
+
+| voices/task | frames | budget | mode | mean | p99 | p99.9 | worst block | over budget |
+|---|---|---|---|---|---|---|---|---|
+| 8  | 256 | 5333 | off | 332.8  | 344.8  | 355.6  | 3266.1 | 0 |
+| 8  | 256 | 5333 | on  | 99.5   | 132.0  | 152.7  | 228.7  | 0 |
+| 24 | 256 | 5333 | off | 989.7  | 992.3  | 998.8  | 1123.5 | 0 |
+| 24 | 256 | 5333 | on  | 263.6  | 295.9  | 315.5  | 406.9  | 0 |
+| 48 | 256 | 5333 | off | 2086.0 | 2091.3 | 2099.5 | 2234.7 | 0 |
+| 48 | 256 | 5333 | on  | 537.2  | 566.3  | 586.7  | 692.6  | 0 |
+
+Under `performance` a block costs about 0.63 of its `powersave` figure, and the pool's speed-up is the same (3.3 to 3.9x).
+In ten minutes no block of any cell went over its budget and no wait was late; the worst single block, 3.27 ms with the pool
+off and 8 voices, is 61 % of the 5.33 ms period, an outlier the p99.9 (356 µs) does not share.
+
 Not measured: a real plugin that requests tasks (none on the device does), the pool under JACK's own thread rather
 than the bench's, voices until the first xrun, and 96 kHz. The fixture's tasks are equal in size and touch no shared
 state, which is the pool's best case.

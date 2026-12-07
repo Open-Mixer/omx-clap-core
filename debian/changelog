@@ -1,3 +1,37 @@
+omx-clap-host (0.38.2) unstable; urgency=medium
+
+  * The LV2 worker thread sleeps until a request is scheduled, no 1 ms poll
+    (plugin-hostd#377).
+  * omx-clap-host --capabilities says chain_members=64, the most members of
+    a chain (plugin-hostd#390).
+  * An instrument may head a chain, and two may share one as a layer (#300).
+
+ -- Pau Aliagas <linuxnow@gmail.com>  Thu, 03 Dec 2026 12:04:28 +0100
+
+omx-clap-host (0.38.1) unstable; urgency=medium
+
+  * ci: the field-dump checks read omx-contract at its v0.25.0 tag; the
+    pre-rename v3.20.0 tag they named is gone from omx-contract, so the
+    fetch failed and "build and test (fedora:45)" went red. No code change.
+
+ -- Pau Aliagas <linuxnow@gmail.com>  Wed, 02 Dec 2026 19:51:35 +0100
+
+omx-clap-host (0.38.0) unstable; urgency=medium
+
+  * An instance keeps its parameter contract at the symbols' own length
+    (#285): 64 B of symbol per parameter becomes rows and packed symbols;
+    omx_clap_host_param_by_symbol is new (OMX_CLAP_CORE_0.38). openmixer's
+    default strip as one linked CLAP: 78 184 -> 67 384 B of heap per lane.
+  * A modulation or a gesture is a record of its own kind (#287): the 512
+    tags (8 KB) an instance kept are gone; the same strip 67 384 -> 59 192 B
+    of heap per lane at 48, 96 and 192 kHz.
+  * The hosted stage's output clamp only reads a leg already inside its
+    ceiling (#283); the bypass dry-path delay copies blocks (#279).
+  * A minor of 0.M.m: an export is added, consumers rebuild against these
+    headers; libomx-clap stays libomx-clap.so.1.
+
+ -- Pau Aliagas <linuxnow@gmail.com>  Tue, 01 Dec 2026 09:01:29 +0100
+
 omx-clap-host (0.37.0) unstable; urgency=medium
 
   * Each CLAP instance holds what its plugin declares (#277, ABI 23): the

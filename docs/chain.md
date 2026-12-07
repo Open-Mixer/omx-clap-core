@@ -263,8 +263,9 @@ channel or more and, unless it is the head, a main input of one channel or more,
 library's chain at least stereo and as wide as the head's main ports. The members' widths need not meet: a mono head
 takes stereo members, a stereo head a mono one, and every width change between them is matched (Widths). A member of
 no main input is an instrument (#300, Sources), and so is a plugin that declares the CLAP feature `instrument` and has a
-note input, whatever audio input it also declares: Pianoteq's LV2 has one and plays nothing from it, and an LV2 plugin's
-`lv2:InstrumentPlugin` class is that feature. After the head the library is handed such a member as a source (no
+note input, whatever audio input it also declares: Pianoteq's LV2 has one and plays nothing from it, and an LV2 plugin has that feature
+by its `lv2:InstrumentPlugin` class or by its shape, a note input with no audio input and an audio output
+(`omx_lv2_instrument`, #330). After the head the library is handed such a member as a source (no
 input) and the host hands its declared input silence, as Zynthian links no audio into a synth: it is a layer, its output
 summed with what reaches it. At the head the chain's node is its client, with its note input, its outputs and its input
 ports, and it hears what is linked to those ports as it does in a client of its own (#310): an LSP sampler with nothing

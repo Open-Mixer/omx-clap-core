@@ -75,6 +75,22 @@
         a lv2:AudioPort , lv2:OutputPort ; lv2:index 2 ; lv2:symbol "out_r" ; lv2:name "Out R"
     ] .
 
+# the generator: the instrument's shape (a MIDI input and a stereo output, no audio input) under a class that is not
+# lv2:InstrumentPlugin, as some synths declare themselves; the same sine
+<urn:openmixer:test:midi-echo#generator>
+    a lv2:Plugin , lv2:GeneratorPlugin ;
+    doap:name "openmixer midi synth (generator twin)" ;
+    doap:license <https://www.gnu.org/licenses/gpl-3.0.html> ;
+    lv2:requiredFeature urid:map ;
+    lv2:port [
+        a atom:AtomPort , lv2:InputPort ; atom:bufferType atom:Sequence ; atom:supports midi:MidiEvent ;
+        lv2:index 0 ; lv2:symbol "midi_in" ; lv2:name "MIDI In"
+    ] , [
+        a lv2:AudioPort , lv2:OutputPort ; lv2:index 1 ; lv2:symbol "out_l" ; lv2:name "Out L"
+    ] , [
+        a lv2:AudioPort , lv2:OutputPort ; lv2:index 2 ; lv2:symbol "out_r" ; lv2:name "Out R"
+    ] .
+
 # the MIDI source: a MIDI output and no input of any kind (an arpeggio or sequence generator's shape); hosted with the
 # strip's audio passing through it untouched, its notes on the note output
 <urn:openmixer:test:midi-echo#source>

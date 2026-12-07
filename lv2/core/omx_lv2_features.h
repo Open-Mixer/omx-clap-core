@@ -173,6 +173,12 @@ const LV2_Feature *const *omx_lv2_features_build(struct omx_lv2_feature_block *b
                                                  double rate, uint32_t min_frames, uint32_t max_frames,
                                                  LV2_Worker_Schedule *schedule);
 
+/* Whether a plugin is an instrument, the one rule every host and scanner of LV2 reads (a synth, a chain's source): its
+ * class says so (`instrument_class`, rdf:type lv2:InstrumentPlugin, Pianoteq's and sfizz's, whatever audio input it
+ * also declares), or its shape does: a note input (`note_inputs`, a MIDI input of any of the three port kinds) with no
+ * audio input and at least one audio output, whatever class it names. 1 or 0; pure, no world read. */
+int omx_lv2_instrument(int instrument_class, uint32_t note_inputs, uint32_t audio_inputs, uint32_t audio_outputs);
+
 /* Open the LV2 binary at `path` and walk its lv2_descriptor to `uri`. The descriptor, `*so` holding the handle to
  * dlclose after the last instance; NULL, `*so` NULL and nothing left loaded, with `*why` (when not NULL) the step that
  * refused: "dlopen", "lv2_descriptor" or "uri". */

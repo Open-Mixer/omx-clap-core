@@ -4,6 +4,11 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- One instrument rule for LV2 (#330): `omx_lv2_instrument` in `omx_lv2_features.h`, a plugin is an instrument by its
+  class (`lv2:InstrumentPlugin`) or by its shape, a note input with no audio input and an audio output, whatever class
+  it names. The adapter's scan gives such a plugin the CLAP feature `instrument` (a `lv2:GeneratorPlugin` synth was
+  `audio-effect`); a MIDI tool with no audio port stays `audio-effect`. A host of its own (the qualifier) calls the
+  same function; `tests/lv2_parity.py` follows the rule.
 - The in-process stage's fault trap (#319), what a host that runs plugins on its own audio thread needs before a
   third-party plugin (an LV2 through the adapter as much as a CLAP) runs there. `omx_fault_trap_install` (once per
   process) puts SIGSEGV, SIGBUS and SIGFPE handlers in (SA_SIGINFO, SA_ONSTACK, SA_NODEFER), each chaining to the one it replaced; `omx_fault_trap_thread_arm` gives the audio

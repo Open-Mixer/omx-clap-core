@@ -282,6 +282,32 @@ static void bundle_free(struct lv2_bundle *b)
     free(b);
 }
 
+/* whether `pl` is an instrument (omx_lv2_instrument): its rdf:type, and its note inputs (an llext:MidiPort, or an
+ * ev:EventPort or atom:AtomPort input that supports midi:MidiEvent) and audio ports counted */
+static int plugin_instrument(const LilvPlugin *pl)
+{
+    LilvNodes *types = L.lilv_plugin_get_value(pl, g.node[N_RDF_TYPE]);
+    const int cls = types && L.lilv_nodes_contains(types, g.node[N_INSTRUMENT]);
+    const uint32_t n = L.lilv_plugin_get_num_ports(pl);
+    uint32_t i, notes = 0, ain = 0, aout = 0;
+
+    if (types)
+        L.lilv_nodes_free(types);
+    for (i = 0; i < n; i++)
+    {
+        const LilvPort *port = L.lilv_plugin_get_port_by_index(pl, i);
+        const int input = L.lilv_port_is_a(pl, port, g.node[N_INPUT]);
+
+        if (L.lilv_port_is_a(pl, port, g.node[N_AUDIO]))
+            input ? ain++ : aout++;
+        else if (input && (L.lilv_port_is_a(pl, port, g.node[N_LL_MIDI])
+                           || ((L.lilv_port_is_a(pl, port, g.node[N_ATOM]) || L.lilv_port_is_a(pl, port, g.node[N_EVENT]))
+                               && L.lilv_port_supports_event(pl, port, g.node[N_MIDI_EVENT]))))
+            notes++;
+    }
+    return omx_lv2_instrument(cls, notes, ain, aout);
+}
+
 /* the plugins whose bundle is THIS one: another loaded bundle's are not listed */
 static int bundle_list(struct lv2_bundle *b)
 {
@@ -310,15 +336,9 @@ static int bundle_list(struct lv2_bundle *b)
         b->names[b->count] = strdup(name ? L.lilv_node_as_string(name) : "");
         if (name)
             L.lilv_node_free(name);
-        // its class, as its data says it (a lv2:InstrumentPlugin, Pianoteq's and sfizz's: a synth, whatever audio
-        // input it also declares), read once here, where the descriptor that names it is made
-        {
-            LilvNodes *types = L.lilv_plugin_get_value(pl, g.node[N_RDF_TYPE]);
-
-            b->instrument[b->count] = types && L.lilv_nodes_contains(types, g.node[N_INSTRUMENT]);
-            if (types)
-                L.lilv_nodes_free(types);
-        }
+        // an instrument by its class or its shape (omx_lv2_instrument), read once here, where the descriptor that
+        // names it is made
+        b->instrument[b->count] = (unsigned char)plugin_instrument(pl);
         if (!b->uris[b->count] || !b->names[b->count])
             return -1;
         b->count++;

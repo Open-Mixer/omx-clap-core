@@ -399,12 +399,15 @@ static void source_run(LV2_Handle h, uint32_t n)
 }
 static const LV2_Descriptor SOURCE = { ECHO_URI "#source", tool_instantiate, source_connect, NULL, source_run, NULL, echo_cleanup, NULL };
 
+/* the generator twin (#generator): the synth under lv2:GeneratorPlugin, its class not saying instrument */
+static const LV2_Descriptor GENERATOR = { ECHO_URI "#generator", synth_instantiate, synth_connect, NULL, synth_run, NULL, echo_cleanup, NULL };
+
 static const LV2_Descriptor TWO_IN = { ECHO_URI "#two-in", two_instantiate, two_in_connect, NULL, two_in_run, NULL, echo_cleanup, NULL };
 static const LV2_Descriptor TWO_OUT = { ECHO_URI "#two-out", two_instantiate, two_out_connect, NULL, two_out_run, NULL, echo_cleanup, NULL };
 
 EXPORT const LV2_Descriptor *lv2_descriptor(uint32_t index)
 {
-    return index == 0 ? &DESCRIPTOR : index == 1 ? &SYNTH : index == 2 ? &TWO_IN : index == 3 ? &TWO_OUT : index == 4 ? &TOOL : index == 5 ? &SOURCE : NULL;
+    return index == 0 ? &DESCRIPTOR : index == 1 ? &SYNTH : index == 2 ? &TWO_IN : index == 3 ? &TWO_OUT : index == 4 ? &TOOL : index == 5 ? &SOURCE : index == 6 ? &GENERATOR : NULL;
 }
 
 /* the last run's input: how many events it had, and the one at `i`, with its frame, size and first bytes */

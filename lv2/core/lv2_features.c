@@ -1059,6 +1059,11 @@ int omx_lv2_feature_options_check(const struct omx_lv2_feature_options *o)
     return -1;
 }
 
+int omx_lv2_instrument(int instrument_class, uint32_t note_inputs, uint32_t audio_inputs, uint32_t audio_outputs)
+{
+    return instrument_class || (note_inputs > 0 && audio_inputs == 0 && audio_outputs > 0);
+}
+
 int omx_lv2_feature_kind(const char *uri)
 {
     return uri ? provider_of(uri) : -1;

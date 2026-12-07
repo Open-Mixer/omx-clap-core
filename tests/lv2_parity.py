@@ -388,7 +388,7 @@ def lilv_facts(uris):
             f['presets'] = 0
         sc = lat = 0
         f.update(audio_in=0, audio_out=0, cv=0, midi_in=0)
-        f['instrument'] = int(str(p.get_class().get_uri()) == str(instrument))
+        cls_instrument = int(str(p.get_class().get_uri()) == str(instrument))
         f['class'] = str(p.get_class().get_label())
         for i in range(p.get_num_ports()):
             port = p.get_port_by_index(i)
@@ -402,6 +402,9 @@ def lilv_facts(uris):
                 sc += 1
             if port.has_property(reports) or port.get(ns('http://lv2plug.in/ns/lv2core#designation')) == latency:
                 lat = 1
+        # omx_lv2_instrument's rule (lv2/core/omx_lv2_features.h): the class, or a note input, no audio input and an
+        # audio output
+        f['instrument'] = int(bool(cls_instrument or (f['midi_in'] and not f['audio_in'] and f['audio_out'])))
         f['sidechains'] = sc
         f['latency_port'] = lat
         feats = [str(x) for x in p.get_required_features()] + [str(x) for x in p.get_optional_features()]

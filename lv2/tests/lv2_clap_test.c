@@ -521,7 +521,7 @@ static void t_entry(void)
     {
         const clap_plugin_entry_t *m = omx_clap_lv2_entry(g_midi, why);
         const clap_plugin_factory_t *fm = m ? m->get_factory(CLAP_PLUGIN_FACTORY_ID) : NULL;
-        const clap_plugin_descriptor_t *synth = NULL, *echo = NULL;
+        const clap_plugin_descriptor_t *synth = NULL, *echo = NULL, *gen = NULL, *tool = NULL;
         uint32_t i;
 
         for (i = 0; fm && i < fm->get_plugin_count(fm); i++)
@@ -532,6 +532,10 @@ static void t_entry(void)
                 synth = d;
             else if (d && strcmp(d->id, MIDI_URI) == 0)
                 echo = d;
+            else if (d && strcmp(d->id, MIDI_URI "#generator") == 0)
+                gen = d;
+            else if (d && strcmp(d->id, MIDI_URI "#tool") == 0)
+                tool = d;
         }
         CHECK(synth && synth->features && synth->features[0] && strcmp(synth->features[0], CLAP_PLUGIN_FEATURE_INSTRUMENT) == 0
                   && !synth->features[1],
@@ -539,6 +543,13 @@ static void t_entry(void)
               synth && synth->features && synth->features[0] ? synth->features[0] : "none");
         CHECK(echo && echo->features && echo->features[0] && strcmp(echo->features[0], CLAP_PLUGIN_FEATURE_AUDIO_EFFECT) == 0,
               "and a plugin of no such class audio-effect (%s)", echo && echo->features && echo->features[0] ? echo->features[0] : "none");
+        // its shape says it too when its class does not (omx_lv2_instrument): a note input, no audio input and an audio
+        // output is an instrument whatever class it names; a note input with no audio output (a MIDI tool) is not
+        CHECK(gen && gen->features && gen->features[0] && strcmp(gen->features[0], CLAP_PLUGIN_FEATURE_INSTRUMENT) == 0,
+              "a lv2:GeneratorPlugin with a note input, no audio input and an audio output is instrument (%s)",
+              gen && gen->features && gen->features[0] ? gen->features[0] : "none");
+        CHECK(tool && tool->features && tool->features[0] && strcmp(tool->features[0], CLAP_PLUGIN_FEATURE_AUDIO_EFFECT) == 0,
+              "a MIDI tool (a note input, no audio port) is not (%s)", tool && tool->features && tool->features[0] ? tool->features[0] : "none");
         omx_clap_lv2_entry_release(m);
     }
 }

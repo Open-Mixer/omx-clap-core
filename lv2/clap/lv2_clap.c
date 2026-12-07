@@ -201,7 +201,7 @@ static int g_configured;
 static __thread char g_last_refusal[OMX_CLAP_LV2_WHY_MAX];
 
 static const char *const g_features[] = { CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, NULL };
-// an lv2:InstrumentPlugin's (lv2_bundle_instrument): a host takes it as a synth, a chain as a source (docs/chain.md)
+// an instrument's, by its class or its shape (lv2_bundle_instrument): a host takes it as a synth, a chain as a source (docs/chain.md)
 static const char *const g_features_instrument[] = { CLAP_PLUGIN_FEATURE_INSTRUMENT, NULL };
 
 

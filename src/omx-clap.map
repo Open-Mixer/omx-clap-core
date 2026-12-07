@@ -241,8 +241,21 @@ OMX_CLAP_CORE_0.38
     omx_clap_host_param_by_symbol;
 } OMX_CLAP_CORE_0.36;
 
-/* added in 0.39.0: the control loop's wake and deadline, woken by work, never by a clock (plugin-hostd#377) */
+/* added in 0.39.0: the in-process stage's fault trap (#319) */
 OMX_CLAP_CORE_0.39
+{
+  global:
+    omx_fault_trap_install;
+    omx_fault_trap_installed;
+    omx_fault_trap_thread_arm;
+    omx_fault_trap_call;
+    omx_clap_stage_process_trapped;
+    omx_clap_host_trapped;
+    omx_clap_host_fault_code;
+} OMX_CLAP_CORE_0.38;
+
+/* added in 0.40.0: the control loop's wake and deadline, woken by work, never by a clock (plugin-hostd#377) */
+OMX_CLAP_CORE_0.40
 {
   global:
     omx_clap_host_next_due_ms;
@@ -250,4 +263,4 @@ OMX_CLAP_CORE_0.39
     omx_clap_host_wake_fd;
     omx_clap_host_wake_posts;
     omx_clap_host_wake_take;
-} OMX_CLAP_CORE_0.38;
+} OMX_CLAP_CORE_0.39;

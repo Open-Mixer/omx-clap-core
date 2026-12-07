@@ -86,7 +86,7 @@ measured above.
 What was built
 --------------
 
-`src/control_wake.c` (libomx-clap, symbols `OMX_CLAP_CORE_0.39`) is the wake: `omx_clap_host_wake_fd` makes the
+`src/control_wake.c` (libomx-clap, symbols `OMX_CLAP_CORE_0.40`) is the wake: `omx_clap_host_wake_fd` makes the
 eventfd, the epoll set holding it and every descriptor a plugin registers, the semaphore and the waker thread;
 `omx_clap_host_wake` is the post; `omx_clap_host_wake_take` opens each tick. `effects_next_due_ms` (omx-clap-host) is the
 deadline function, `socket_set_wake` (plugin-hostd-protocol) the loop that waits on both. One change from the table

@@ -642,6 +642,13 @@ struct omx_clap_instance
     float **aux_out_scratch;            ///< in aux_out_block: each auxiliary output channel's scratch block, the stage's aux_scratch
     uint32_t *aux_out_stage_base;       ///< in aux_out_block: the stage's per-port bases
     struct omx_clap_note_store *note_store;  ///< the stage's note storage while the plugin declares a note input, else NULL
+
+    // after ABI 23, appended so no field moves: the fault trap's record (fault_trap.h, #319), written by the thread whose
+    // stage call faulted when the trap contained it, read by omx_clap_host_trapped. Once set, the instance makes no
+    // further call into its plugin: the stage carries dry, and stop, deactivate and close leave the plugin alone
+    _Atomic int trap_signo;             ///< the contained signal, 0 for none
+    int trap_code;                      ///< its si_code
+    uintptr_t trap_addr;                ///< its si_addr
 };
 
 
@@ -697,6 +704,15 @@ _Static_assert(offsetof(struct omx_clap_instance, keeps_on) - offsetof(struct om
                    && offsetof(struct omx_clap_instance, extra_in) - offsetof(struct omx_clap_instance, abi)
                           == offsetof(struct omx_clap_guard_tail, extra_in),
                "struct omx_clap_guard_tail lays out the instance's tail from its guard on");
+
+/** The fault the trap contained in the instance's process call (fault_trap.h, #319): 1 and *out filled when there was
+ * one, 0 otherwise. Any thread: written once by the thread that ran the stage, read with acquire. */
+OMX_CLAP_EXPORT int omx_clap_host_trapped(const struct omx_clap_instance *in, struct omx_fault_trap_info *out);
+
+/** The hosting code the instance's sticky stage fault answers, the word every refusal of the plugin carries, or NULL
+ * while it has none: a contained fault (OMX_HOSTED_FAULT_TRAPPED) CLAP_HOST_CODE_CRASHED_LIVE, non-finite output
+ * CLAP_HOST_CODE_OUTPUT_NON_FINITE, process errors OMX_HOSTING_CLAP_PROCESS_ERROR. Any thread. */
+OMX_CLAP_EXPORT const char *omx_clap_host_fault_code(const struct omx_clap_instance *in);
 
 /** The version of the library at run time, major * 10000 + minor * 100 + patch. */
 OMX_CLAP_EXPORT uint32_t omx_clap_core_version(void);
@@ -1211,7 +1227,7 @@ OMX_CLAP_EXPORT int omx_clap_param_number(double value, char *out, size_t size);
  * caller performs it). */
 OMX_CLAP_EXPORT int omx_clap_host_tick(struct omx_clap_instance *in);
 
-/** The control loop's wake (docs/control-loop.md, plugin-hostd#377, 0.39): the one descriptor a host's control thread
+/** The control loop's wake (docs/control-loop.md, plugin-hostd#377, 0.40): the one descriptor a host's control thread
  * waits on beside its command socket, readable while the library has work for the tick (a plugin's request from any
  * thread, its log, a parameter event or a late thread-pool request from the audio thread) or a descriptor a plugin
  * registered (posix-fd-support) is ready. Made on the first call, with the waker thread that serves it; a host makes it
@@ -1220,20 +1236,20 @@ OMX_CLAP_EXPORT int omx_clap_host_tick(struct omx_clap_instance *in);
  * Control thread. */
 OMX_CLAP_EXPORT int omx_clap_host_wake_fd(void);
 
-/** Wake the control loop (0.39): any thread, the audio thread included, real-time safe (omx-rt-gate class `wake`). A
+/** Wake the control loop (0.40): any thread, the audio thread included, real-time safe (omx-rt-gate class `wake`). A
  * flag exchanged from 0 to 1, and on that step alone one sem_post; a wake while one waits costs one load. Nothing
  * before omx_clap_host_wake_fd armed it. A host calls it for work of its own (a JACK callback, an xrun). */
 OMX_CLAP_EXPORT void omx_clap_host_wake(void);
 
-/** Take the pending wake (0.39), first thing in the control thread's tick: the flag cleared, then the descriptor read
+/** Take the pending wake (0.40), first thing in the control thread's tick: the flag cleared, then the descriptor read
  * empty, so a wake made after the call wakes the loop again. Control thread.
  * @post omx_clap_host_wake_fd's descriptor is readable only for a wake made after this call, or a plugin's ready fd. */
 OMX_CLAP_EXPORT void omx_clap_host_wake_take(void);
 
-/** The wakes the control loop was given since the process started (0.39): one per post, a measurement. Any thread. */
+/** The wakes the control loop was given since the process started (0.40): one per post, a measurement. Any thread. */
 OMX_CLAP_EXPORT uint64_t omx_clap_host_wake_posts(void);
 
-/** The instance's next deadline (0.39): the milliseconds until its earliest timer (timer-support) is due, rounded up, 0
+/** The instance's next deadline (0.40): the milliseconds until its earliest timer (timer-support) is due, rounded up, 0
  * when one is due now, -1 when it has none. What the control loop's wait is bounded by. Control thread. */
 OMX_CLAP_EXPORT int omx_clap_host_next_due_ms(const struct omx_clap_instance *in);
 

@@ -900,11 +900,13 @@ jobs:
             files "$rpm" > files.txt
             printf '%s\n' '/usr/lib*/libomx-clap.so' '/usr/lib*/pkgconfig/omx-clap.pc' /usr/include/omx-clap-host/clap_host.h \
               /usr/include/omx-clap-host/clap_host_limits.h /usr/include/omx-clap-host/omx_clap_vocabulary.h /usr/include/omx-clap-host/omx_param_units.h /usr/include/omx-clap-host/omx_param_unit_ids.h /usr/include/omx-clap-host/omx_param_scales.h /usr/include/omx-clap-host/hosted_stage_limits.h /usr/include/omx-clap-host/clap_stage.h /usr/include/omx-clap-host/hosted_stage.h \
-              /usr/include/omx-clap-host/clap_host_extensions.h /usr/include/omx-clap-host/omx_clap_ext.h /usr/include/omx-clap-host/omx_msgring.h /usr/include/omx-clap-host/clap_meters.h /usr/include/omx-clap-host/omx_clap_raw.h /usr/include/omx-clap-host/omx_clap_midi.h /usr/include/omx-clap-host/clap_chain.h /usr/include/omx-clap-host/abi_guard.h \
+              /usr/include/omx-clap-host/clap_host_extensions.h /usr/include/omx-clap-host/omx_clap_ext.h /usr/include/omx-clap-host/omx_msgring.h /usr/include/omx-clap-host/clap_meters.h /usr/include/omx-clap-host/omx_clap_raw.h /usr/include/omx-clap-host/omx_clap_midi.h /usr/include/omx-clap-host/clap_chain.h /usr/include/omx-clap-host/abi_guard.h /usr/include/omx-clap-host/fault_trap.h \
               /usr/share/omx-clap/omx-clap.map \
               /usr/share/omx-clap/fixtures/fault_clap.c /usr/share/omx-clap/fixtures/fixtures.mk /usr/share/omx-clap/fixtures/lv2_worker_gain.c \
               /usr/share/omx-clap/fixtures/lv2_worker_gain.h /usr/share/omx-clap/fixtures/omx-worker-gain.lv2/manifest.ttl \
               /usr/share/omx-clap/fixtures/omx-worker-gain.lv2/omx-worker-gain.ttl \
+              /usr/share/omx-clap/fixtures/lv2_fault.c /usr/share/omx-clap/fixtures/lv2_fault.h \
+              /usr/share/omx-clap/fixtures/omx-fault.lv2/manifest.ttl /usr/share/omx-clap/fixtures/omx-fault.lv2/omx-fault.ttl \
               /usr/share/omx-clap/rt-gate/graphs/clap_chain.ci /usr/share/omx-clap/rt-gate/graphs/clap_host.ci /usr/share/omx-clap/rt-gate/graphs/idle_hold.ci \
               /usr/share/omx-clap/rt-gate/graphs/lv2_clap.ci /usr/share/omx-clap/rt-gate/graphs/lv2_features.ci /usr/share/omx-clap/rt-gate/graphs/lv2_instance.ci \
               /usr/share/omx-clap/rt-gate/graphs/lv2_rtmempool.ci /usr/share/omx-clap/rt-gate/graphs/lv2_world.ci /usr/share/omx-clap/rt-gate/graphs/thread_pool.ci \

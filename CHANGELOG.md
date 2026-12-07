@@ -4,6 +4,24 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- The in-process stage's fault trap (#319), what a host that runs plugins on its own audio thread needs before a
+  third-party plugin (an LV2 through the adapter as much as a CLAP) runs there. `omx_fault_trap_install` (once per
+  process) puts SIGSEGV, SIGBUS and SIGFPE handlers in (SA_SIGINFO, SA_ONSTACK, SA_NODEFER), each chaining to the one it replaced; `omx_fault_trap_thread_arm` gives the audio
+  thread its signal stack. An instance's process call then runs inside a guarded region: a SIGSEGV or SIGBUS at an
+  address inside that instance's own bounce mapping (its guard pages), or a SIGFPE, returns into the host
+  (siglongjmp), the stage is faulted `OMX_HOSTED_FAULT_TRAPPED` for good and carries dry from that block on, and stop,
+  deactivate, restart, activate and close never call the plugin again (close leaks it). Any other fault, and any fault
+  outside a guarded call, goes to the previous handler or the default action: the process dies. The handler allocates
+  nothing and takes no lock. `omx_clap_host_trapped` reads the signal and address, `omx_clap_host_fault_code` the
+  existing word (`hosting.stability.crashed-live-on-this-rig`; the non-finite and process-error faults answer theirs).
+  `omx-fault.lv2`, a -20 dB stereo pad whose run() faults on demand (its `fault` port: guard overrun, wild store,
+  divide by zero), ships as test-fixture sources with the devel package (`make -f fixtures.mk lv2-fault`).
+  `make test-fault-trap`, every arm in a child at 48 kHz / 128: overrun and divide CONTAINED, the faulting pad's lane
+  its input bit for bit in 400 of 400 blocks after the fault, the other pad -20.00 dB of its input before and after,
+  400 of 400 blocks run; the overrun's address in the faulting pad's own mapping (its upper guard page); a wild store
+  and the host's own NULL store NOT contained (SIGSEGV). `make test-fault-trap-sabotage`: built -DOMX_NO_TRAP the
+  overrun and divide children die by signals 11 and 8; the region test dropped, the wild store is swallowed. Red both.
+
 - `patch_get` of a file or text property answers the value the plugin holds, not the host's last write
   (plugin-hostd#396): omx-clap-host asks the plugin (a `patch:Get` naming the property, `omx_clap_lv2_patch_text_ask`)
   and waits for its answer, up to 200 ms. The adapter reads Sfizz's answer at last: its `automate` output lists

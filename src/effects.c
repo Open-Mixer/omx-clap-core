@@ -1356,6 +1356,11 @@ static int open_lv2(const char *uri, effect_t *effect)
         snprintf(g_add_reason, sizeof(g_add_reason), "%s", OMX_HOSTING_NO_REALISATION);
         return ERR_HOST_INSTANTIATION;
     }
+    // the data bundles beside the plugin (its presets; a layout that orders its parameters, Zynthian's for Pianoteq)
+    // join the world BEFORE the plugin's bundle is read: lilv takes a plugin's rdfs:seeAlso files once, when it first
+    // reads the plugin, so a layout bundle loaded after is never merged
+    if (lv2_locate_data(NULL, uri, lv2_data_bundle, NULL) == LV2_LOCATE_READ_FAILED)
+        fprintf(stderr, "%s: a manifest on the LV2 path could not be read: some of its presets may not list\n", uri);
     switch (lv2_locate(NULL, uri, lv2_candidate, &search))
     {
     case LV2_LOCATE_READ_FAILED:
@@ -1377,9 +1382,6 @@ static int open_lv2(const char *uri, effect_t *effect)
         break;
     }
     effect->lv2_entry = search.entry;
-    // the plugin's presets in bundles of their own (the user's, a distribution's) join the world before any is listed
-    if (lv2_locate_data(NULL, uri, lv2_data_bundle, NULL) == LV2_LOCATE_READ_FAILED)
-        fprintf(stderr, "%s: a manifest on the LV2 path could not be read: some of its presets may not list\n", uri);
     if (omx_clap_host_open_entry(search.entry, uri, &effect->clap, why) != 0)
     {
         lv2_reason(why);

@@ -417,14 +417,6 @@ test-clap-inventory:
 inventory-check:
 	python3 tools/clap_inventory.py --check
 
-# Zynthian's Pianoteq table (lv2/core/lv2_param_order_pianoteq.h) is generated from zynthian-ui's pt_ctrl_map at the commit
-# its header pins: param-order-check regenerates it and fails on any difference; param-order moves the pin to tomita's tip
-.PHONY: param-order param-order-check
-param-order:
-	python3 -I tools/gen-pianoteq-order.py --update
-param-order-check:
-	python3 -I tools/gen-pianoteq-order.py --check
-
 .PHONY: test-fields
 # omx-clap-scan --fields reads the scan domain at start-up; a test harness points it at this tree's contract.d (OMX_CONTRACT_PATH, a ':' list)
 test-fields: export OMX_CONTRACT_PATH = $(abspath contract.d)
@@ -1774,6 +1766,7 @@ LV2_BUNDLES = build/lv2/omx-host-fixture.lv2/omx-host-fixture.so build/lv2/omx-w
               build/lv2/omx-event-fixture.lv2/omx-event-fixture.so \
               build/lv2/omx-ll-midi-fixture.lv2/omx-ll-midi-fixture.so \
               build/lv2/omx-layout-fixture.lv2/omx-layout-fixture.so \
+              build/lv2/zynthian-pianoteq-layout.lv2/manifest.ttl \
               build/lv2/omx-fault.lv2/omx-fault.so
 
 # the fixture bundles through the parity runner end to end, in a PipeWire of its own, at 48 and 96 kHz; mod-host
@@ -1854,6 +1847,11 @@ build/lv2/omx-lv2-fakes.lv2/omx-lv2-fakes.so: $(LV2_FIXTURE_DIR)/lv2_fakes.c $(L
 	@mkdir -p $(@D)
 	cp $(LV2_FIXTURE_DIR)/omx-lv2-fakes.lv2/*.ttl $(@D)/
 	$(CC) $(LV2_FIXTURE_CFLAGS) -fvisibility=hidden -o $@ $< -lm
+
+# the data bundle that gives Pianoteq 9 Zynthian's order: a copy of zynthian-sys's, no plugin of its own (lv2_param_order.h)
+build/lv2/zynthian-pianoteq-layout.lv2/manifest.ttl: $(wildcard $(LV2_FIXTURE_DIR)/zynthian-pianoteq-layout.lv2/*.ttl)
+	@mkdir -p $(@D)
+	cp $(LV2_FIXTURE_DIR)/zynthian-pianoteq-layout.lv2/*.ttl $(@D)/
 
 build/lv2/omx-patch-fixture.lv2/omx-patch-fixture.so: $(LV2_FIXTURE_DIR)/lv2_patch_fixture.c $(wildcard $(LV2_FIXTURE_DIR)/omx-patch-fixture.lv2/*.ttl)
 	@mkdir -p $(@D)
@@ -1995,7 +1993,7 @@ test-fault-trap-sabotage: lv2/tests/lv2_fault_trap_test.c src/fault_trap.c $(COR
 
 # lv2/clap: the CLAP face of the adapter, and the arms whose body is libomx-clap's run through it
 # lv2_patch_order's out-of-memory path: each allocation failing in turn answers -1 and leaks nothing (lv2_param_order.h)
-lv2/tests/lv2_param_order_test: lv2/tests/lv2_param_order_test.c lv2/core/lv2_param_order.h lv2/core/lv2_param_order_pianoteq.h lv2/core/lv2_core.h
+lv2/tests/lv2_param_order_test: lv2/tests/lv2_param_order_test.c lv2/core/lv2_param_order.h lv2/core/lv2_core.h
 	$(CC) -Isrc -Ilv2/core -DOMX_ABI_LV2 $(LV2_CFLAGS) $(CFLAGS) -Werror -o $@ lv2/tests/lv2_param_order_test.c
 .PHONY: test-lv2-param-order
 test-lv2-param-order: lv2/tests/lv2_param_order_test

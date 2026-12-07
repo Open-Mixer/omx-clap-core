@@ -449,7 +449,8 @@ static void seed_names(const char *name, const char *uri, const char *text)
     free(b);
 }
 
-/* the first absolute IRI between angle brackets: the first plugin a fixture manifest lists */
+/* the first absolute IRI between angle brackets that is not a namespace (http://): the first plugin a fixture manifest lists, or
+ * the plugin a data bundle names (an https:// URI is a plugin, as Pianoteq 9's is) */
 static char *first_iri(const char *text)
 {
     const char *p, *e;
@@ -458,7 +459,7 @@ static char *first_iri(const char *text)
     {
         if (!(e = strchr(p, '>')))
             break;
-        if (memchr(p, ':', (size_t)(e - p)) && !memchr(p, ' ', (size_t)(e - p)) && strncmp(p + 1, "http", 4) != 0)
+        if (memchr(p, ':', (size_t)(e - p)) && !memchr(p, ' ', (size_t)(e - p)) && strncmp(p + 1, "http://", 7) != 0)
             return strndup(p + 1, (size_t)(e - p - 1));
     }
     return NULL;

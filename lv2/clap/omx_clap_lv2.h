@@ -101,11 +101,13 @@ int omx_clap_lv2_abi_clobber(const clap_plugin_t *plugin, struct omx_abi_clobber
  * configured state root (a symbolic link included), or with no state root. A link inside is removed, never followed. */
 int omx_clap_lv2_saved_drop(const char *saved_dir, char why[OMX_CLAP_LV2_WHY_MAX]);
 
-/* [main-thread] The folder the next CLAP state saves of this adapter's plugins write into and the next loads read from, as
+/** [main-thread] The folder the next CLAP state saves of this adapter's plugins write into and the next loads read from, as
  * the host names it (omx-clap-host's state_save <dir> and state_load <dir>); NULL or "" for none, which a host sets back
  * once its saves or loads are done. A save stores a file under the folder relative to it, any other path absolute; a
  * loaded state resolves its relative paths against the folder it was loaded from, at every restore, so a folder moved
- * whole restores the same files (lv2-as-clap-adapter spec §6.5). */
+ * whole restores the same files (lv2-as-clap-adapter spec §6.5).
+ * PRE: none (NULL and "" name no folder).
+ * POST: lv2_core_state_folder_set(dir) holds: the adapter's next state saves and loads use that folder, or none. */
 void omx_clap_lv2_state_folder_set(const char *dir);
 
 /* [main-thread] The CLAP parameter that is the numeric patch:writable property `uri` of a plugin this adapter created (an

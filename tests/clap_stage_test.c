@@ -1397,6 +1397,101 @@ static void t_mpe(void) {
         NS.notes[1].header.type == CLAP_EVENT_MIDI && NS.notes[1].midi.data[0] == 0xe1, "MIDI_MPE: note on and bend reach the plugin raw");
 }
 
+/* ---- 9b'. THE MIDI 1.0 DOWNGRADE OF AN MPE ZONE (engine instrument hosting §5.4, D14) ---- */
+/* a MIDI-dialect input that does not declare MIDI_MPE hears a zone on ONE channel, the zone's master: each member's notes,
+ * bend, pressure and controllers move there; a port that also declares MIDI_MPE, and one with no zone, get every message raw */
+static int midi_is(uint32_t i, uint8_t b0, uint8_t b1, uint8_t b2) {
+  return i < NS.n_notes && NS.notes[i].header.type == CLAP_EVENT_MIDI && NS.notes[i].midi.data[0] == b0 &&
+         NS.notes[i].midi.data[1] == b1 && NS.notes[i].midi.data[2] == b2;
+}
+static void t_mpe_midi_downgrade(void) {
+  static const uint8_t MCM_LOWER[][3] = {{0xb0, 101, 0}, {0xb0, 100, 6}, {0xb0, 6, 15}};
+  static const uint8_t ON2[] = {0x91, 60, 100}, ON3[] = {0x92, 64, 90}, BEND2[] = {0xe1, 0x7f, 0x7f}, PRESS3[] = {0xd2, 64};
+  static const uint8_t OFF2[] = {0x81, 60, 0}, MASTER_CC[] = {0xb0, 64, 127}, MCM_UPPER[][3] = {{0xbf, 101, 0}, {0xbf, 100, 6}, {0xbf, 6, 3}};
+  static const uint8_t ON14[] = {0x9d, 70, 80}, ON12[] = {0x9b, 71, 80};
+  uint32_t i;
+
+  /* the lower zone of 15 from the configuration message: channels 2 and 3 reach the plugin on channel 1 */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_CLAP);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  for (i = 0; i < 3; i++) ni_in(0, MCM_LOWER[i], 3);
+  CHECK(MZ.zone[0].members == 15 && NS.n_notes == 3 && midi_is(2, 0xb0, 6, 15),
+        "MIDI downgrade: the configuration message sets the lower zone and still reaches the plugin raw (%u members, %u events)",
+        MZ.zone[0].members, NS.n_notes);
+  ni_block();
+  ni_in(0, ON2, 3);
+  ni_in(1, ON3, 3);
+  ni_in(2, BEND2, 3);
+  ni_in(3, PRESS3, 2);
+  ni_in(4, OFF2, 3);
+  ni_in(5, MASTER_CC, 3);
+  CHECK(NS.n_notes == 6 && midi_is(0, 0x90, 60, 100) && midi_is(1, 0x90, 64, 90) && midi_is(2, 0xe0, 0x7f, 0x7f) &&
+        midi_is(3, 0xd0, 64, 0) && midi_is(4, 0x80, 60, 0) && midi_is(5, 0xb0, 64, 127),
+        "MIDI downgrade: members 2 and 3's note on, bend, pressure and note off on channel 1, the master's own as it is");
+  CHECK(NS.notes[3].midi.data[0] == 0xd0 && NS.notes[0].header.time == 0 && NS.notes[4].header.time == 4,
+        "MIDI downgrade: a two-byte message keeps its length, every message its frame");
+
+  /* the lower zone yields channels 13 to 16 to an upper zone of 3 (members 15, 14, 13): channel 12 is still the lower's */
+  ni_block();
+  for (i = 0; i < 3; i++) ni_in(0, MCM_UPPER[i], 3);
+  ni_block();
+  ni_in(0, ON12, 3);
+  CHECK(MZ.zone[0].members == 11 && midi_is(0, 0x90, 71, 80), "MIDI downgrade: beside an upper zone of 3, channel 12 is the lower zone's last member (%u)",
+        MZ.zone[0].members);
+
+  /* an upper zone of 3 alone: channel 14 merges onto 16, channel 12 is outside it and passes */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  for (i = 0; i < 3; i++) ni_in(0, MCM_UPPER[i], 3);
+  ni_block();
+  ni_in(0, ON14, 3);
+  ni_in(1, ON12, 3);
+  CHECK(MZ.zone[1].members == 3 && midi_is(0, 0x9f, 70, 80) && midi_is(1, 0x9b, 71, 80),
+        "MIDI downgrade: an upper zone's member merges onto channel 16, a channel outside it passes (%02x %02x)",
+        NS.notes[0].midi.data[0], NS.notes[1].midi.data[0]);
+
+  /* a zone the control thread asks for is merged from the next message, as a CLAP input reads it */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  omx_clap_mpe_zones_want(&MZ, OMX_CLAP_MPE_LOWER, 15);
+  ni_in(0, ON3, 3);
+  CHECK(midi_is(0, 0x90, 64, 90), "MIDI downgrade: a zone asked for by the host merges the member's note onto channel 1");
+
+  /* no zone: every channel raw */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  ni_in(0, ON2, 3);
+  CHECK(midi_is(0, 0x91, 60, 100), "MIDI downgrade: with no zone, channel 2 stays channel 2");
+
+  /* a MIDI port that also declares MIDI_MPE reads the zone itself: raw */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_MIDI_MPE);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  for (i = 0; i < 3; i++) ni_in(0, MCM_LOWER[i], 3);
+  ni_block();
+  ni_in(0, ON2, 3);
+  ni_in(1, BEND2, 3);
+  CHECK(midi_is(0, 0x91, 60, 100) && midi_is(1, 0xe1, 0x7f, 0x7f), "MIDI with MIDI_MPE declared: the zone reaches the plugin raw, unmerged");
+
+  /* the MIDI_MPE dialect itself: raw */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI_MPE, CLAP_NOTE_DIALECT_MIDI_MPE);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  for (i = 0; i < 3; i++) ni_in(0, MCM_LOWER[i], 3);
+  ni_block();
+  ni_in(0, ON2, 3);
+  CHECK(midi_is(0, 0x91, 60, 100), "MIDI_MPE: a member's note on reaches the plugin on its own channel");
+}
 /* ---- 9d. MIDI 2.0 UMP INTO THE SAME LAYER (plugin-hostd#363) ----
  * Closed form, no audio server: each UMP through omx_clap_ump_in_ids and the event the plugin would be handed read back
  * from the block's notes, value for value. */
@@ -2394,6 +2489,7 @@ int main(void) {
     t_midi2();
     t_note_ids();
     t_mpe();
+    t_mpe_midi_downgrade();
     t_ump();
     t_mpe_two_zones();
     t_note_priority();

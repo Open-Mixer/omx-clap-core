@@ -246,6 +246,14 @@ struct lv2_instance
     // the state held for the next activate: LV2 Turtle, NULL for none; dirty until an activate has applied a load
     char *state_text;
     int state_dirty;
+    // the folder the held state was loaded from (lv2_core_state_folder_set at the load), NULL for none: its relative
+    // paths are resolved against it at every restore (state_features)
+    char *state_folder;
+    // the folder the map below abstracts against while a state call runs (state_features): its handle is the instance
+    const char *map_folder;
+    LV2_State_Map_Path folder_map;
+    const LV2_Feature *folder_ptrs[LV2_FEATURE_SLOTS + 2];
+    LV2_Feature folder_feature;
     // the patch ports: one atom buffer each of atom_cap bytes, connected at instantiate and written at every block
     uint8_t *atom_in, *atom_out;
     uint32_t atom_cap;
@@ -1352,38 +1360,212 @@ static int options_tell(struct lv2_instance *in, double rate, uint32_t min_frame
     return 0;
 }
 
+/* `absolute` relative to `root` when it is under it, else whole: malloc'd, NULL for no path. The one abstraction both
+ * maps use, the instance's (the state root) and a state's (its folder) */
+static char *path_under(const char *root, const char *absolute)
+{
+    size_t n = root ? strlen(root) : 0;
+
+    if (!absolute)
+        return NULL;
+    while (n > 1 && root[n - 1] == '/')
+        n--;
+    if (n && strncmp(absolute, root, n) == 0 && absolute[n] == '/' && absolute[n + 1] != '\0')
+        return strdup(absolute + n + 1);
+    return strdup(absolute);
+}
+
+/* `abstract` back: a relative path joined to `root`, an absolute one (or any, with no root) kept */
+static char *path_from(const char *root, const char *abstract)
+{
+    char *out;
+
+    if (!abstract)
+        return NULL;
+    if (abstract[0] == '/' || !root || !root[0])
+        return strdup(abstract);
+    out = malloc(strlen(root) + strlen(abstract) + 2u);
+    if (out)
+        sprintf(out, "%s/%s", root, abstract);
+    return out;
+}
+
 /* state:mapPath: a path under the state root is abstracted relative to it, so a state names its files the same way from
  * any instance of the root; any other path is kept whole, which the feature allows */
 static char *inst_abstract_path(LV2_State_Map_Path_Handle h, const char *absolute)
 {
     const struct lv2_core_config *config = lv2_core_config();
-    const char *root = config ? config->state_root : NULL;
-    const size_t n = root ? strlen(root) : 0;
 
     (void)h;
-    if (!absolute)
-        return NULL;
-    if (n && strncmp(absolute, root, n) == 0 && absolute[n] == '/' && absolute[n + 1] != '\0')
-        return strdup(absolute + n + 1);
-    return strdup(absolute);
+    return path_under(config ? config->state_root : NULL, absolute);
 }
 
 /* state:mapPath back: a relative path is under the state root (as it is with no root), an absolute one is kept */
 static char *inst_absolute_path(LV2_State_Map_Path_Handle h, const char *abstract)
 {
     const struct lv2_core_config *config = lv2_core_config();
-    const char *root = config ? config->state_root : NULL;
-    char *out;
 
     (void)h;
-    if (!abstract)
+    return path_from(config ? config->state_root : NULL, abstract);
+}
+
+/* the folder a state is saved into or loaded from, as the host named it (lv2_core_state_folder_set): main thread only,
+ * "" for none. Its real path when it has one, so a path the plugin resolved through a link still falls under it */
+static char g_state_folder[PATH_MAX];
+
+void lv2_core_state_folder_set(const char *dir)
+{
+    char real[PATH_MAX];
+
+    if (!dir || !dir[0])
+        g_state_folder[0] = '\0';
+    else
+        snprintf(g_state_folder, sizeof(g_state_folder), "%s", realpath(dir, real) ? real : dir);
+}
+
+/* 1 when the files `a` and `b` hold the same bytes, else 0 (either unreadable included) */
+static int files_same(const char *a, const char *b)
+{
+    FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+    int same = fa && fb;
+
+    while (same)
+    {
+        const int ca = getc(fa), cb = getc(fb);
+
+        if (ca != cb)
+            same = 0;
+        else if (ca == EOF)
+            break;
+    }
+    if (fa)
+        fclose(fa);
+    if (fb)
+        fclose(fb);
+    return same;
+}
+
+/* `from` copied whole to `to`, made new (never over a file): 0, or -1 with no file left at `to` */
+static int file_copy_new(const char *from, const char *to)
+{
+    char buf[8192];
+    FILE *in = fopen(from, "rb"), *out = NULL;
+    int fd, rc = in ? 0 : -1;
+    size_t n;
+
+    fd = rc == 0 ? open(to, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644) : -1;
+    if (fd < 0 || !(out = fdopen(fd, "wb")))
+        rc = -1;
+    while (rc == 0 && (n = fread(buf, 1, sizeof(buf), in)) > 0)
+        if (fwrite(buf, 1, n, out) != n)
+            rc = -1;
+    if (in && ferror(in))
+        rc = -1;
+    if (out && fclose(out) != 0)
+        rc = -1;
+    else if (!out && fd >= 0)
+        close(fd);
+    if (in)
+        fclose(in);
+    if (rc != 0 && fd >= 0)
+        unlink(to);
+    return rc;
+}
+
+/* A save's copy of a file the plugin made in the instance's own directory (lilv's copy_dir rule, which a state:mapPath of
+ * our own replaces): pre `real` is a real path; post the malloc'd path of a copy in the instance's copy directory holding
+ * the same bytes (an identical one reused, else a new one at the first free name, `name`, `name.2`, ...), the state then
+ * naming what the file held at the save; NULL for a file outside the instance's directory, or a copy that failed. */
+static char *scratch_copy(const struct lv2_instance *in, const char *real)
+{
+    char dir[PATH_MAX], *rel, *cpath, *dst = NULL;
+    unsigned v;
+
+    if (!in->dir || !in->saved_dir || !realpath(in->dir, dir))
         return NULL;
-    if (abstract[0] == '/' || !root)
-        return strdup(abstract);
-    out = malloc(strlen(root) + strlen(abstract) + 2u);
-    if (out)
-        sprintf(out, "%s/%s", root, abstract);
+    rel = path_under(dir, real);
+    if (!rel || rel[0] == '/')
+    {
+        free(rel);
+        return NULL;
+    }
+    cpath = path_from(in->saved_dir, rel);
+    free(rel);
+    for (v = 1; cpath && !dst && v < 1000u; v++)
+    {
+        char cand[PATH_MAX];
+
+        if (snprintf(cand, sizeof(cand), v == 1 ? "%s" : "%s.%u", cpath, v) >= (int)sizeof(cand))
+            break;
+        if (access(cand, F_OK) == 0)
+        {
+            if (files_same(real, cand))
+                dst = strdup(cand);
+        }
+        else if (file_copy_new(real, cand) == 0)
+            dst = strdup(cand);
+        else
+            break;
+    }
+    free(cpath);
+    assert(!dst || files_same(real, dst));
+    return dst;
+}
+
+/* a state's state:mapPath, its handle the instance (its map_folder the folder): a file the plugin made in its own
+ * directory is copied out first, as lilv's map does; then a path under the folder is stored relative (portable with the
+ * folder, owner 2026-12-04), any other kept whole */
+static char *folder_abstract_path(LV2_State_Map_Path_Handle h, const char *absolute)
+{
+    const struct lv2_instance *in = h;
+    char real[PATH_MAX];
+    const int resolved = absolute && realpath(absolute, real) != NULL;
+    char *copy = resolved ? scratch_copy(in, real) : NULL;
+    char *out = path_under(in->map_folder, copy ? copy : absolute);
+
+    // the plugin's own path may name the folder through a link the folder's real path does not
+    if (!copy && out && out[0] == '/' && resolved)
+    {
+        char *again = path_under(in->map_folder, real);
+
+        if (again && again[0] != '/')
+        {
+            free(out);
+            out = again;
+        }
+        else
+            free(again);
+    }
+    free(copy);
     return out;
+}
+
+static char *folder_absolute_path(LV2_State_Map_Path_Handle h, const char *abstract)
+{
+    const struct lv2_instance *in = h;
+
+    return path_from(in->map_folder, abstract);
+}
+
+/* the features a state call is handed: the instance's state features, and with a folder a state:mapPath of that folder
+ * ahead of lilv's own, which lilv then does not add (it adds a map only to a list that has none) */
+static const LV2_Feature *const *state_features(struct lv2_instance *in, const char *folder)
+{
+    uint32_t k;
+
+    if (!folder || !folder[0])
+        return in->state_ptrs;
+    in->map_folder = folder;
+    in->folder_map.handle = (LV2_State_Map_Path_Handle)in;
+    in->folder_map.abstract_path = folder_abstract_path;
+    in->folder_map.absolute_path = folder_absolute_path;
+    in->folder_feature.URI = LV2_STATE__mapPath;
+    in->folder_feature.data = &in->folder_map;
+    for (k = 0; in->state_ptrs[k]; k++)
+        in->folder_ptrs[k] = in->state_ptrs[k];
+    in->folder_ptrs[k++] = &in->folder_feature;
+    in->folder_ptrs[k] = NULL;
+    return in->folder_ptrs;
 }
 
 /* state:freePath: a path the two above, or makePath, handed out */
@@ -1835,8 +2017,8 @@ static int state_apply(struct lv2_instance *in)
 {
     uint32_t k;
 
-    if (lv2_plugin_state_restore(&in->abi, in->plugin, in->handle, in->controls, in->state_text, in->state_ptrs,
-                                 &in->map) != 0)
+    if (lv2_plugin_state_restore(&in->abi, in->plugin, in->handle, in->controls, in->state_text,
+                                 state_features(in, in->state_folder), &in->map) != 0)
         return -1;
     for (k = 0; k < in->plugin->n_controls; k++)
         atomic_store_explicit(&in->shown[k], float_bits(in->controls[k]), memory_order_relaxed);
@@ -1989,6 +2171,7 @@ void lv2_instance_free(struct lv2_instance *in)
         sem_destroy(&in->wake);
     free(in->ring_mem);
     free(in->state_text);
+    free(in->state_folder);
     free(in->atom_in);
     free(in->atom_out);
     free(in->patch_key);
@@ -2035,8 +2218,8 @@ char *lv2_instance_state_save(struct lv2_instance *in)
 {
     if (!in || !in->handle)
         return NULL;
-    return lv2_plugin_state_text(&in->abi, in->plugin, in->handle, in->controls, in->state_ptrs, &in->map, &in->unmap,
-                                 in->dir, in->saved_dir);
+    return lv2_plugin_state_text(&in->abi, in->plugin, in->handle, in->controls, state_features(in, g_state_folder),
+                                 &in->map, &in->unmap, in->dir, in->saved_dir);
 }
 
 /* a state holds the plugin's values: no value set before it goes to the handle it is applied to */
@@ -2046,6 +2229,13 @@ static void patch_forget_known(struct lv2_instance *in)
 
     for (j = 0; j < in->plugin->n_patches; j++)
         atomic_store_explicit(&in->patch_known[j], 0, memory_order_relaxed);
+}
+
+/* the folder named now held with the state just held: its relative paths resolve against it at every later restore */
+static void state_folder_hold(struct lv2_instance *in)
+{
+    free(in->state_folder);
+    in->state_folder = g_state_folder[0] ? strdup(g_state_folder) : NULL;
 }
 
 int lv2_instance_state_restore_live(struct lv2_instance *in, const char *text, char why[LV2_CORE_WHY_MAX])
@@ -2062,7 +2252,8 @@ int lv2_instance_state_restore_live(struct lv2_instance *in, const char *text, c
     }
     // restore() beside run(), as the plugin declared it may be; it finishes through the worker its features carry
     g_in_restore = in;
-    rc = lv2_plugin_state_restore(&in->abi, in->plugin, in->handle, in->controls, text, in->state_ptrs, &in->map);
+    rc = lv2_plugin_state_restore(&in->abi, in->plugin, in->handle, in->controls, text, state_features(in, g_state_folder),
+                                  &in->map);
     g_in_restore = NULL;
     if (rc != 0)
     {
@@ -2073,9 +2264,10 @@ int lv2_instance_state_restore_live(struct lv2_instance *in, const char *text, c
     for (k = 0; k < in->plugin->n_controls; k++)
         atomic_store_explicit(&in->shown[k], float_bits(in->controls[k]), memory_order_relaxed);
     patch_forget_known(in);
-    // the state stays held, applied already: a later instantiation (a new rate) applies it again
+    // the state stays held, applied already: a later instantiation (a new rate) applies it again, from the same folder
     free(in->state_text);
     in->state_text = copy;
+    state_folder_hold(in);
     in->state_dirty = 0;
     lv2_why_set(why, "");
     return 0;
@@ -2104,6 +2296,7 @@ int lv2_instance_state_load(struct lv2_instance *in, const char *text, char why[
     patch_forget_known(in);
     free(in->state_text);
     in->state_text = copy;
+    state_folder_hold(in);
     in->state_dirty = 1;
     lv2_why_set(why, "");
     return 0;

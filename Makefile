@@ -893,6 +893,21 @@ test-properties-sabotage: tests/clap_properties_test.c tests/clap_properties_tes
 	$(CC) $(LV2_FIXTURE_CFLAGS) -o build/props-sab-mappath/lv2/omx-property-fixture.lv2/omx-property-fixture.so build/props-sab-mappath/lv2_property_fixture.c -lm
 	! ./tests/clap_properties_test $(abspath build/props-sab-mappath/lv2) > build/props-sab-mappath/log 2>&1
 	grep -q '^FAIL the fresh instance plays at -12.00 dB' build/props-sab-mappath/log
+	@# the state folder (spec §6.5): a save handed no map of its folder stores the path absolute; a held state restored
+	@# without the folder it was loaded from finds no file
+	mkdir -p build/props-sab-foldersave build/props-sab-folderload
+	sed -e 's|state_features(in, g_state_folder),$$|in->state_ptrs,|' lv2/core/lv2_instance.c > build/props-sab-foldersave/lv2_instance.c
+	! cmp -s lv2/core/lv2_instance.c build/props-sab-foldersave/lv2_instance.c
+	$(PROPS_SAB_CC) -Ilv2/core -o build/props-sab-foldersave/test $< $(CORE_SRC) $(filter-out lv2/core/lv2_instance.c,$(LV2_CORE_SRC)) \
+	    build/props-sab-foldersave/lv2_instance.c $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
+	! ./build/props-sab-foldersave/test $(abspath build/lv2) > build/props-sab-foldersave/log 2>&1
+	grep -q '^FAIL portable: the state names the file relative to its folder' build/props-sab-foldersave/log
+	sed -e 's|state_features(in, in->state_folder), &in->map)|in->state_ptrs, \&in->map)|' lv2/core/lv2_instance.c > build/props-sab-folderload/lv2_instance.c
+	! cmp -s lv2/core/lv2_instance.c build/props-sab-folderload/lv2_instance.c
+	$(PROPS_SAB_CC) -Ilv2/core -o build/props-sab-folderload/test $< $(CORE_SRC) $(filter-out lv2/core/lv2_instance.c,$(LV2_CORE_SRC)) \
+	    build/props-sab-folderload/lv2_instance.c $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
+	! ./build/props-sab-folderload/test $(abspath build/lv2) > build/props-sab-folderload/log 2>&1
+	grep -q '^FAIL portable: the moved state plays at -12.00 dB' build/props-sab-folderload/log
 	@# plugin-hostd#396: a report read only from a patch:Set or patch:Put; a patch output only one that lists patch:Message
 	@# alone; no patch:Get of an asked property. Each leaves the #asked twin's value the host's write or never the plugin's
 	mkdir -p build/props-sab-verb build/props-sab-only build/props-sab-ask
@@ -916,7 +931,7 @@ test-properties-sabotage: tests/clap_properties_test.c tests/clap_properties_tes
 	    $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 	! ./build/props-sab-ask/test $(abspath build/lv2) > build/props-sab-ask/log 2>&1
 	grep -q '^FAIL asked: once read, the plugin answers the path' build/props-sab-ask/log
-	@echo "properties sabotage: the dropped set, the silent registry, the path kept without mapPath, the report read from patch:Set alone, the patch output that lists patch:Message alone and the unasked property each red"
+	@echo "properties sabotage: the dropped set, the silent registry, the path kept without mapPath, the report read from patch:Set alone, the patch output that lists patch:Message alone, the unasked property, the save with no folder map and the restore with no folder each red"
 
 tests/lv2_restart_race_tsan: tests/lv2_restart_race_test.c $(CORE_SRC) $(CORE_HEADERS) $(LV2_CORE_SRC) $(LV2_CLAP_SRC) $(LV2_HEADERS)
 	$(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \

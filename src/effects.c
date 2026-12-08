@@ -31,6 +31,7 @@
 ************************************************************************************************************************
 */
 
+#include <assert.h>
 #include <ctype.h>
 #include <fcntl.h>
 #include <spawn.h>
@@ -4944,6 +4945,7 @@ int effects_state_save(const char *dir)
     char filename[PATH_MAX];
     int i, ret, error = SUCCESS;
 
+    assert(dir != NULL);
     if (access(dir, F_OK) != 0 && mkdir(dir, 0755) != 0)
         return ERR_HOST_CANT_LOAD_STATE;
 
@@ -4969,6 +4971,7 @@ int effects_state_load(const char *dir)
     char filename[PATH_MAX];
     int i, ret, error = SUCCESS;
 
+    assert(dir != NULL);
     // an LV2 plugin's relative path resolves against the folder it is loaded from, now and at a later restore
     omx_clap_lv2_state_folder_set(dir);
     LIVE_EACH_INSTANCE(i)

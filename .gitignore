@@ -36,6 +36,7 @@ tests/thread_pool_bench
 tests/chain_bench
 tests/fake_mover.clap
 tests/jack_synth_probe
+tests/jack_mpe_probe
 tests/jack_ump_probe
 tests/ump_seq_send
 tests/ump_input_test

@@ -2231,6 +2231,14 @@ static const clap_event_header_t *param_in_get(const struct clap_input_events *l
     return h;
 }
 
+/* whether the instance's plugin faulted in a call the trap contained (fault_trap.h): the record outlives the stage, which a
+ * deactivate and an activate set up afresh, so the plugin is never called again either way */
+static int instance_trapped(const struct omx_clap_instance *in)
+{
+    return atomic_load_explicit(&((struct omx_clap_instance *)(uintptr_t)in)->trap_signo, memory_order_acquire) != 0
+           || omx_clap_stage_trapped(&in->stage);
+}
+
 /* Blocks of max_block floats in one mapping with a guard page at each end, as many as the port description needs: one
  * silence block every unbound auxiliary input channel reads, one scratch block per auxiliary output channel and per main
  * output channel past the two legs, one block per main input channel past the two legs, then the stage's four, the last
@@ -3506,6 +3514,8 @@ int omx_clap_host_open_timed(const char *path, const char *id, unsigned timeout_
 
 void omx_clap_host_close(struct omx_clap_instance *in)
 {
+    const int trapped = in && instance_trapped(in);
+
     if (!in)
         return;
     free(in->prop_buf);
@@ -3513,13 +3523,44 @@ void omx_clap_host_close(struct omx_clap_instance *in)
     omx_clap_host_stop(in);
     if (in->active)
         omx_clap_host_deactivate(in);
-    omx_abi_g(OMX_ABI_GUARD_OF(in), "destroy", (const void *)in->plugin->destroy, OMX_ABI_A(in->plugin), 0, 0, 0, 0, 0);
+    // a plugin that faulted in a call the trap contained may hold anything (a lock, a half-written list): it is never
+    // called again, so it is not destroyed and its binary stays loaded; the host's side of the instance is freed
+    if (!trapped)
+        omx_abi_g(OMX_ABI_GUARD_OF(in), "destroy", (const void *)in->plugin->destroy, OMX_ABI_A(in->plugin), 0, 0, 0, 0, 0);
     unoffered_forget(in);
-    binary_unref(in->bin);
+    if (!trapped)
+        binary_unref(in->bin);
     free(in->shadow);
     free(in->contract);
     capacity_free(in);
     free(in);
+}
+
+int omx_clap_host_trapped(const struct omx_clap_instance *in, struct omx_fault_trap_info *out)
+{
+    const int signo = in ? atomic_load_explicit(&((struct omx_clap_instance *)(uintptr_t)in)->trap_signo, memory_order_acquire) : 0;
+
+    if (!signo)
+        return 0;
+    out->signo = signo;
+    out->code = in->trap_code;
+    out->addr = in->trap_addr;
+    return 1;
+}
+
+const char *omx_clap_host_fault_code(const struct omx_clap_instance *in)
+{
+    switch (in ? atomic_load_explicit(&((struct omx_clap_instance *)(uintptr_t)in)->stage.h.fault, memory_order_acquire) : 0u)
+    {
+        case OMX_HOSTED_FAULT_TRAPPED:
+            return CLAP_HOST_CODE_CRASHED_LIVE;
+        case OMX_HOSTED_FAULT_NONFINITE:
+            return CLAP_HOST_CODE_OUTPUT_NON_FINITE;
+        case OMX_HOSTED_FAULT_PROCESS_ERROR:
+            return OMX_HOSTING_CLAP_PROCESS_ERROR;
+        default:
+            return NULL;
+    }
 }
 
 
@@ -3659,6 +3700,11 @@ int omx_clap_host_activate(struct omx_clap_instance *in, double rate, uint32_t m
 
     if (!in || in->active || max_block == 0)
         return -1;
+    if (instance_trapped(in))
+    {
+        why_set(why, CLAP_HOST_CODE_CRASHED_LIVE);  // a plugin the trap caught faulting is not activated again
+        return -1;
+    }
     if (in->main_out.channels == 0)
     {
         why_set(why, CLAP_HOST_CODE_NO_AUDIO_OUTPUT);           // a description a layout request left empty
@@ -3865,7 +3911,7 @@ void omx_clap_host_stop(struct omx_clap_instance *in)
     {
         in->audio_thread = pthread_self();
         in->audio_role_held = 1;
-        if (in->plugin->stop_processing)
+        if (in->plugin->stop_processing && !instance_trapped(in))
             omx_abi_g(OMX_ABI_GUARD_OF(in), "stop_processing", (const void *)in->plugin->stop_processing, OMX_ABI_A(in->plugin), 0, 0, 0, 0, 0);
     }
     in->audio_role_held = 0;
@@ -3896,8 +3942,8 @@ int omx_clap_host_restart(struct omx_clap_instance *in)
     const pthread_t thread = in->audio_thread;
     const int held = in->audio_role_held;
 
-    if (!in->active)
-        return -1;
+    if (!in->active || instance_trapped(in))
+        return -1;      // a plugin the trap caught faulting is not activated again
     atomic_store_explicit(&in->restart_requested, 0u, memory_order_relaxed);
     if (wait_stopped(in) != 0)
         return -1;
@@ -3920,7 +3966,8 @@ void omx_clap_host_deactivate(struct omx_clap_instance *in)
 
     if (!in || !in->active)
         return;
-    omx_abi_g(OMX_ABI_GUARD_OF(in), "deactivate", (const void *)in->plugin->deactivate, OMX_ABI_A(in->plugin), 0, 0, 0, 0, 0);
+    if (!instance_trapped(in))    // a plugin the trap caught faulting is never called again
+        omx_abi_g(OMX_ABI_GUARD_OF(in), "deactivate", (const void *)in->plugin->deactivate, OMX_ABI_A(in->plugin), 0, 0, 0, 0, 0);
     __atomic_store_n(&in->active, 0, __ATOMIC_RELEASE);
     if (in->idle_held)
     {

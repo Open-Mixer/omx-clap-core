@@ -1428,11 +1428,10 @@ static inline union omx_clap_note *omx_clap_note_event(struct omx_clap_stage *s,
  * took, is dropped when its note on was skipped, and goes with id -1 when the host holds no id for the key. A note off
  * with no room in the block keeps its key held, so a later one still ends it. With no `n`, every note has id -1.
  */
-static inline void omx_clap_note_onoff(struct omx_clap_stage *s, struct omx_clap_note_ids *n, uint32_t time, uint8_t channel,
-                                       uint8_t key, uint8_t velocity, int on)
+static inline void omx_clap_note_onoff_v(struct omx_clap_stage *s, struct omx_clap_note_ids *n, uint32_t time, uint8_t channel,
+                                         uint8_t key, double v, int on)
 {
     const int64_t now = s->steady_time + (int64_t)time;
-    const double v = (double)velocity / 127.0;
     int32_t id;
 
     if (n == NULL)
@@ -1473,6 +1472,14 @@ static inline void omx_clap_note_onoff(struct omx_clap_stage *s, struct omx_clap
     }
     n->key_id[channel][key] = id;
     n->chan_id[channel] = id;
+}
+
+/** RT: omx_clap_note_onoff_v with a MIDI 1.0 velocity, 0 to 127, as CLAP's 0 to 1 (velocity / 127). The MIDI 2.0 input
+ * (omx_clap_ump_in_ids) calls omx_clap_note_onoff_v with its 16-bit velocity whole. */
+static inline void omx_clap_note_onoff(struct omx_clap_stage *s, struct omx_clap_note_ids *n, uint32_t time, uint8_t channel,
+                                       uint8_t key, uint8_t velocity, int on)
+{
+    omx_clap_note_onoff_v(s, n, time, channel, key, (double)velocity / 127.0, on);
 }
 
 /** RT: every key held on `channel` is released at `now` (all notes off, all sound off). */
@@ -1576,42 +1583,23 @@ static inline int omx_clap_rpn(struct omx_clap_note_ids *n, struct omx_clap_mpe_
 }
 
 /**
- * RT: a message of a channel of an MPE zone that MPE makes per note: pitch bend (TUNING, the member or master range of
- * that zone), channel pressure (PRESSURE, 0 to 1) and controller 74 (BRIGHTNESS, 0 to 1). On a member channel the
- * expression carries the id, channel and key of the newest note held there (the whole channel when none is). On a
- * master it goes to each note held on the member channels of its own zone, with that note's id, channel and key, and
- * the value is kept for the notes that start in the zone later (omx_clap_mpe_note_start). 1 when the message was taken.
+ * RT: the per-note half of omx_clap_mpe_in, for any resolution: `expression` (TUNING, PRESSURE or BRIGHTNESS) of a
+ * message on `channel` with `unit` its value, -1 to 1 for TUNING (a bend's fraction of full scale, which the member or
+ * master range of the zone turns into semitones) and 0 to 1 for the other two. The MIDI 1.0 input gives it 14 and 7
+ * bits, the MIDI 2.0 input (omx_clap_ump_in_ids) 32. 0 when the channel is in no zone: nothing was written.
  */
-static inline int omx_clap_mpe_in(struct omx_clap_stage *s, const struct omx_clap_note_ids *n, struct omx_clap_mpe_zones *z,
-                                  uint32_t time, uint8_t type, uint8_t channel, const uint8_t *data, size_t size)
+static inline int omx_clap_mpe_apply(struct omx_clap_stage *s, const struct omx_clap_note_ids *n, struct omx_clap_mpe_zones *z,
+                                     uint32_t time, uint8_t channel, int32_t expression, double unit)
 {
     uint32_t zi = 0;
     const int role = omx_clap_mpe_role(z, channel, &zi);
     struct omx_clap_mpe_zone *zone = &z->zone[zi];
-    int32_t expression;
-    double value;
+    double value = unit;
 
     if (role == 0)
         return 0;
-    if (type == 0xe0 && size == 3)
-    {
-        const int bend14 = ((int)data[2] << 7 | data[1]) - 8192;
-
-        expression = CLAP_NOTE_EXPRESSION_TUNING;
-        value = (double)bend14 / 8192.0 * (role == 2 ? zone->member_bend : zone->master_bend);
-    }
-    else if (type == 0xd0 && size == 2)
-    {
-        expression = CLAP_NOTE_EXPRESSION_PRESSURE;
-        value = (double)data[1] / 127.0;
-    }
-    else if (type == 0xb0 && size == 3 && data[1] == 74)
-    {
-        expression = CLAP_NOTE_EXPRESSION_BRIGHTNESS;
-        value = (double)data[2] / 127.0;
-    }
-    else
-        return 0;
+    if (expression == CLAP_NOTE_EXPRESSION_TUNING)
+        value = unit * (role == 2 ? zone->member_bend : zone->master_bend);
     if (role == 2)
     {
         const int32_t id = n->chan_id[channel];
@@ -1638,6 +1626,43 @@ static inline int omx_clap_mpe_in(struct omx_clap_stage *s, const struct omx_cla
         if (n->ids[i].state == 1 && n->ids[i].channel < 16 && omx_clap_mpe_is_member(zi, zone->members, (uint8_t)n->ids[i].channel))
             omx_clap_expr_slot_id(s, time, expression, (int32_t)i, n->ids[i].channel, n->ids[i].key, value);
     return 1;
+}
+
+/**
+ * RT: a message of a channel of an MPE zone that MPE makes per note: pitch bend (TUNING, the member or master range of
+ * that zone), channel pressure (PRESSURE, 0 to 1) and controller 74 (BRIGHTNESS, 0 to 1). On a member channel the
+ * expression carries the id, channel and key of the newest note held there (the whole channel when none is). On a
+ * master it goes to each note held on the member channels of its own zone, with that note's id, channel and key, and
+ * the value is kept for the notes that start in the zone later (omx_clap_mpe_note_start). 1 when the message was taken.
+ * It reads the MIDI 1.0 bytes `data` (`size` long, status `type`, on `channel`, at `time`): 14 and 7 bits; omx_clap_mpe_apply
+ * does the rest for either input.
+ */
+static inline int omx_clap_mpe_in(struct omx_clap_stage *s, const struct omx_clap_note_ids *n, struct omx_clap_mpe_zones *z,
+                                  uint32_t time, uint8_t type, uint8_t channel, const uint8_t *data, size_t size)
+{
+    if (type == 0xe0 && size == 3)
+        return omx_clap_mpe_apply(s, n, z, time, channel, CLAP_NOTE_EXPRESSION_TUNING,
+                                  (double)(((int)data[2] << 7 | data[1]) - 8192) / 8192.0);
+    if (type == 0xd0 && size == 2)
+        return omx_clap_mpe_apply(s, n, z, time, channel, CLAP_NOTE_EXPRESSION_PRESSURE, (double)data[1] / 127.0);
+    if (type == 0xb0 && size == 3 && data[1] == 74)
+        return omx_clap_mpe_apply(s, n, z, time, channel, CLAP_NOTE_EXPRESSION_BRIGHTNESS, (double)data[2] / 127.0);
+    return 0;
+}
+
+/** RT, ahead of a message it reads: take the zones the control thread asked for (omx_clap_mpe_zones_want); `z` NULL: none */
+static inline void omx_clap_mpe_wanted_take(struct omx_clap_mpe_zones *z)
+{
+    if (!z)
+        return;
+    for (uint32_t zi = 0; zi < OMX_CLAP_MPE_ZONES; zi++)
+        if (atomic_load_explicit(&z->wanted[zi], memory_order_relaxed))
+        {
+            const uint32_t want = atomic_exchange_explicit(&z->wanted[zi], 0u, memory_order_acquire);
+
+            if (want & OMX_CLAP_MPE_WANTED)
+                omx_clap_mpe_take(z, zi, (want >> 8) & 0xffu);
+        }
 }
 
 /** RT: the note on of `key` on `channel` just started; when the channel is a member of a zone, the note begins with the
@@ -1708,15 +1733,7 @@ static inline void omx_clap_note_in_ids(struct omx_clap_stage *s, struct omx_cla
 
     if (!s->note_inputs || size == 0 || data[0] < 0x80)
         return;
-    if (z)
-        for (uint32_t zi = 0; zi < OMX_CLAP_MPE_ZONES; zi++)
-            if (atomic_load_explicit(&z->wanted[zi], memory_order_relaxed))
-            {
-                const uint32_t want = atomic_exchange_explicit(&z->wanted[zi], 0u, memory_order_acquire);
-
-                if (want & OMX_CLAP_MPE_WANTED)
-                    omx_clap_mpe_take(z, zi, (want >> 8) & 0xffu);
-            }
+    omx_clap_mpe_wanted_take(z);
 
     if (data[0] == 0xf0)        // sysex: one complete message, any length
     {
@@ -1825,6 +1842,352 @@ static inline void omx_clap_note_in_ids(struct omx_clap_stage *s, struct omx_cla
 static inline void omx_clap_note_in(struct omx_clap_stage *s, uint32_t time, const uint8_t *data, size_t size)
 {
     omx_clap_note_in_ids(s, NULL, NULL, time, data, size);
+}
+
+
+/*
+************************************************************************************************************************
+*           MIDI 2.0: THE UNIVERSAL MIDI PACKET INTO THE SAME LAYER
+************************************************************************************************************************
+*/
+
+/** UMP message type 2: a MIDI 1.0 channel voice message in one 32-bit word */
+#define OMX_CLAP_UMP_MT_MIDI1           0x2u
+/** UMP message type 4: a MIDI 2.0 channel voice message in two 32-bit words */
+#define OMX_CLAP_UMP_MT_MIDI2           0x4u
+/** A per-note pitch bend's full scale, in semitones either way: 48, MPE's member default. A per-note bend sensitivity a
+ * device sends (a registered controller) is not read: the range stays 48 (an open question of plugin-hostd#363). */
+#define OMX_CLAP_UMP_NOTE_BEND_SEMITONES 48.0
+/* The registered per-note controllers read as CLAP note expressions. */
+/** Registered per-note controller 1, modulation: read as VIBRATO. */
+#define OMX_CLAP_UMP_PNC_MODULATION     1u
+/** Registered per-note controller 7, volume: read as VOLUME. */
+#define OMX_CLAP_UMP_PNC_VOLUME         7u
+/** Registered per-note controller 10, pan: read as PAN. */
+#define OMX_CLAP_UMP_PNC_PAN            10u
+/** Registered per-note controller 11, expression: read as EXPRESSION. */
+#define OMX_CLAP_UMP_PNC_EXPRESSION     11u
+/** Registered per-note controller 74, sound controller 5 (brightness): read as BRIGHTNESS. */
+#define OMX_CLAP_UMP_PNC_BRIGHTNESS     74u
+
+/** The 32-bit words of a UMP whose first word is `w0`, by its message type: 1, 2, 3 or 4. */
+static inline uint32_t omx_clap_ump_words(uint32_t w0)
+{
+    static const uint8_t words[16] = { 1, 1, 1, 2, 2, 4, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4 };
+
+    return words[w0 >> 28];
+}
+
+/** A 32-bit MIDI 2.0 value as 0 to 1, its maximum 1 exactly. */
+static inline double omx_clap_ump_unit(uint32_t v)
+{
+    return (double)v / 4294967295.0;
+}
+
+/** A 32-bit MIDI 2.0 bend, centre 0x80000000, as -1 to 1: the centre 0 exactly, the minimum -1. */
+static inline double omx_clap_ump_bend(uint32_t v)
+{
+    return ((double)v - 2147483648.0) / 2147483648.0;
+}
+
+/** omx_clap_midi1_from_midi2's own: one MIDI 1.0 message of `len` bytes appended to `out` and `sizes` (undefined after it) */
+#define OMX_CLAP_M1(s, d1, d2, len) (out[n][0] = (uint8_t)(s), out[n][1] = (uint8_t)(d1), out[n][2] = (uint8_t)(d2), sizes[n++] = (len))
+
+/**
+ * A MIDI 2.0 channel voice message (UMP message type 4, `w` its two words) as the MIDI 1.0 messages the UMP
+ * specification's default translation makes of it (the MIDI 2.0 to MIDI 1.0 direction), at most four of three bytes in `out`, the
+ * length of each in `sizes`; returns how many, 0 for a message MIDI 1.0 has no form for. Velocity 16 to 7 bits (a note
+ * on that would read 0, a note off, is sent with velocity 1), a controller, poly and channel pressure 32 to 7 bits, a
+ * pitch bend 32 to 14 bits, a program change with its bank valid as bank select MSB and LSB before it, a registered
+ * (assignable) controller as RPN (NRPN) 101/100 (99/98) then data entry 6 and 38 (14 of its 32 bits). What has no
+ * MIDI 1.0 form and makes 0: the per-note controllers registered and assignable, per-note pitch bend, per-note
+ * management, the relative controllers, and a note's attribute. No state: a running RPN is selected again each time.
+ */
+static inline uint32_t omx_clap_midi1_from_midi2(const uint32_t w[2], uint8_t out[4][3], uint8_t sizes[4])
+{
+    const uint32_t status = (w[0] >> 20) & 0xfu, channel = (w[0] >> 16) & 0xfu;
+    const uint8_t b2 = (uint8_t)((w[0] >> 8) & 0x7fu), b3 = (uint8_t)(w[0] & 0x7fu);
+    uint32_t n = 0;
+
+    switch (status)
+    {
+    case 0x8:
+        OMX_CLAP_M1(0x80u | channel, b2, w[1] >> 25, 3);
+        break;
+    case 0x9:
+    {
+        const uint32_t v7 = w[1] >> 25;
+
+        OMX_CLAP_M1(0x90u | channel, b2, v7 ? v7 : 1u, 3);
+        break;
+    }
+    case 0xa:
+        OMX_CLAP_M1(0xa0u | channel, b2, w[1] >> 25, 3);
+        break;
+    case 0xb:
+        OMX_CLAP_M1(0xb0u | channel, b2, w[1] >> 25, 3);
+        break;
+    case 0xc:
+        if (w[0] & 1u)          // bank valid
+        {
+            OMX_CLAP_M1(0xb0u | channel, 0, (w[1] >> 8) & 0x7fu, 3);
+            OMX_CLAP_M1(0xb0u | channel, 32, w[1] & 0x7fu, 3);
+        }
+        OMX_CLAP_M1(0xc0u | channel, (w[1] >> 24) & 0x7fu, 0, 2);
+        break;
+    case 0xd:
+        OMX_CLAP_M1(0xd0u | channel, w[1] >> 25, 0, 2);
+        break;
+    case 0xe:
+    {
+        const uint32_t v14 = w[1] >> 18;
+
+        OMX_CLAP_M1(0xe0u | channel, v14 & 0x7fu, v14 >> 7, 3);
+        break;
+    }
+    case 0x2:                   // registered controller: RPN
+    case 0x3:                   // assignable controller: NRPN
+        OMX_CLAP_M1(0xb0u | channel, status == 0x2 ? 101 : 99, b2, 3);
+        OMX_CLAP_M1(0xb0u | channel, status == 0x2 ? 100 : 98, b3, 3);
+        OMX_CLAP_M1(0xb0u | channel, 6, w[1] >> 25, 3);
+        OMX_CLAP_M1(0xb0u | channel, 38, (w[1] >> 18) & 0x7fu, 3);
+        break;
+    default:
+        break;
+    }
+#undef OMX_CLAP_M1
+    return n;
+}
+
+/** Whether a MIDI 2.0 channel voice message ends sound, as omx_clap_midi_is_release says of its MIDI 1.0 form: a note
+ * off, all sound off, reset all controllers, all notes off and the modes that imply it, a pedal let go (below the centre). */
+static inline int omx_clap_midi2_is_release(const uint32_t w[2])
+{
+    const uint32_t status = (w[0] >> 20) & 0xfu, index = (w[0] >> 8) & 0x7fu;
+
+    if (status == 0x8)
+        return 1;
+    if (status != 0xb)
+        return 0;
+    if (index >= 120 && index != 122)
+        return 1;
+    return (index == 64 || index == 66 || index == 69) && w[1] < 0x80000000u;
+}
+
+/** RT: a CLAP_EVENT_MIDI2 slot carrying the MIDI 2.0 channel voice message `w` unchanged; a release keeps its reserve. */
+static inline void omx_clap_ump_slot(struct omx_clap_stage *s, uint32_t time, const uint32_t w[2])
+{
+    union omx_clap_note *slot = omx_clap_note_slot_for(s, time, CLAP_EVENT_MIDI2, sizeof(clap_event_midi2_t), omx_clap_midi2_is_release(w));
+
+    if (!slot)
+        return;
+    slot->midi2.port_index = 0;
+    slot->midi2.data[0] = w[0];
+    slot->midi2.data[1] = w[1];
+    slot->midi2.data[2] = 0;
+    slot->midi2.data[3] = 0;
+}
+
+/** RT: the MIDI 2.0 message `w` downgraded to MIDI 1.0 (omx_clap_midi1_from_midi2) and read as those bytes are read; one
+ * with no MIDI 1.0 form is counted as unmappable. */
+static inline void omx_clap_ump_down(struct omx_clap_stage *s, struct omx_clap_note_ids *n, struct omx_clap_mpe_zones *z,
+                                     uint32_t time, const uint32_t w[2])
+{
+    uint8_t m[4][3], sizes[4];
+    const uint32_t count = omx_clap_midi1_from_midi2(w, m, sizes);
+
+    if (count == 0)
+        omx_hosted_count(&s->notes_unmappable, 1);
+    for (uint32_t i = 0; i < count; i++)
+        omx_clap_note_in_ids(s, n, z, time, m[i], sizes[i]);
+}
+
+/** RT: what CLAP cannot carry of a MIDI 2.0 message on a CLAP-dialect input: as MIDI 2.0 unchanged when the port also
+ * declares it, else counted as unmappable. */
+static inline void omx_clap_ump_other(struct omx_clap_stage *s, uint32_t time, const uint32_t w[2])
+{
+    if (s->note_dialects & CLAP_NOTE_DIALECT_MIDI2)
+        omx_clap_ump_slot(s, time, w);
+    else
+        omx_hosted_count(&s->notes_unmappable, 1);
+}
+
+/** RT: note expression `expression` of the note sounding on `channel`, `key`: under its id when the ids hold one. */
+static inline void omx_clap_ump_note_expr(struct omx_clap_stage *s, const struct omx_clap_note_ids *n, uint32_t time,
+                                          int32_t expression, uint8_t channel, uint8_t key, double value)
+{
+    const int32_t held = n ? n->key_id[channel][key] : -1;
+
+    omx_clap_expr_slot_id(s, time, expression, held >= 0 ? held : -1, (int16_t)channel, (int16_t)key, value);
+}
+
+/**
+ * RT, ahead of the block it belongs to and in the order it arrived: one Universal MIDI Packet of the note input, `words`
+ * its `count` 32-bit words (as many as omx_clap_ump_words says, or more), through the same layer as MIDI 1.0
+ * (omx_clap_note_in_ids), into the dialect the input wants.
+ *  - Message type 2 (MIDI 1.0 in UMP): its status and data bytes, read exactly as the same bytes from JACK MIDI are.
+ *  - Message type 4 (MIDI 2.0 channel voice), by the input's dialect:
+ *    - MIDI2: the message unchanged, as CLAP_EVENT_MIDI2.
+ *    - MIDI and MIDI_MPE: the standard downgrade to MIDI 1.0 (omx_clap_midi1_from_midi2), then read as those bytes; what
+ *      it loses is said there.
+ *    - CLAP (whatever else the port declares): a note on or off with its 16-bit velocity whole (velocity / 65535; a
+ *      MIDI 2.0 note on of velocity 0 is a note on, as the protocol says) and its note id; per-note pitch bend as
+ *      TUNING of that note (OMX_CLAP_UMP_NOTE_BEND_SEMITONES full scale); poly pressure as PRESSURE of that note; the
+ *      registered per-note controllers 1, 7, 10, 11 and 74 as VIBRATO, VOLUME, PAN, EXPRESSION and BRIGHTNESS of that
+ *      note (VOLUME's 0 to 4 amplitude as twice the value's fraction: the centre 0x80000000 is unity, the top +6 dB);
+ *      channel pitch bend, channel pressure and controller 74 at 32 bits, per note in an MPE zone (omx_clap_mpe_apply)
+ *      and channel-wide otherwise (bend times bend_semitones), raw-equivalent MIDI 1.0 when the port also declares MIDI
+ *      (as their MIDI 1.0 form would go). Every other controller, a program change and a registered or assignable
+ *      controller go as their MIDI 1.0 form would (omx_clap_ump_down: RPN 0 and 6 of an MPE zone are read, all sound
+ *      off and all notes off end the channel's notes), except that a port that declares MIDI 2.0 and not MIDI takes a
+ *      controller or program change unchanged as MIDI 2.0. Another per-note controller (pitch 7.25, #3, among them: CLAP
+ *      holds one TUNING per note, which per-note pitch bend already drives), per-note management and the relative
+ *      controllers go unchanged as MIDI 2.0 when the port declares it, else are counted as unmappable. A note's
+ *      attribute (pitch 7.9 among them) is counted as unmappable; the note itself plays.
+ *  - Utility (0), system (1) and stream (15) messages are not ours and are dropped, as a MIDI 1.0 real-time byte is; any
+ *    other type (sysex, data, flex data) is counted as unmappable.
+ * The group (word 0, bits 24-27) is not read: every group's channels are the input's sixteen. No allocation, no lock.
+ * The types each dialect passes, one line each (doc/reference.md repeats them; tests/dialect_doc_check.sh compares):
+ * Passes, UMP to CLAP: note on and off with 16-bit velocity, per-note pitch bend, poly pressure, per-note controllers 1 7 10 11 74, channel pitch bend and pressure at 32 bits.
+ * Counts, UMP to CLAP only: another per-note controller, per-note management, relative controllers, a note attribute, sysex.
+ * Passes, UMP to MIDI and MIDI MPE: every channel voice message with a MIDI 1.0 form, downgraded.
+ * Counts, UMP to MIDI and MIDI MPE: per-note controllers, per-note pitch bend, per-note management, relative controllers, sysex.
+ * Passes, UMP to MIDI 2.0: every MIDI 2.0 channel voice message unchanged.
+ */
+static inline void omx_clap_ump_in_ids(struct omx_clap_stage *s, struct omx_clap_note_ids *n, struct omx_clap_mpe_zones *z,
+                                       uint32_t time, const uint32_t *words, size_t count)
+{
+    uint32_t mt, status, channel, w[2];
+    uint8_t key;
+
+    if (!s->note_inputs || count == 0)
+        return;
+    mt = words[0] >> 28;
+    if (mt == OMX_CLAP_UMP_MT_MIDI1)
+    {
+        const uint8_t m[3] = { (uint8_t)(words[0] >> 16), (uint8_t)((words[0] >> 8) & 0x7fu), (uint8_t)(words[0] & 0x7fu) };
+        const uint32_t size = omx_clap_midi_size(m[0]);
+
+        if (m[0] >= 0x80 && m[0] < 0xf0 && size)
+            omx_clap_note_in_ids(s, n, z, time, m, size);
+        return;
+    }
+    if (mt == 0x0 || mt == 0x1 || mt == 0xf)
+        return;
+    if (mt != OMX_CLAP_UMP_MT_MIDI2 || count < 2)
+    {
+        omx_hosted_count(&s->notes_unmappable, 1);
+        return;
+    }
+    w[0] = words[0];
+    w[1] = words[1];
+    if (s->note_dialect == CLAP_NOTE_DIALECT_MIDI2)
+    {
+        omx_clap_ump_slot(s, time, w);
+        return;
+    }
+    if (s->note_dialect == CLAP_NOTE_DIALECT_MIDI || s->note_dialect == CLAP_NOTE_DIALECT_MIDI_MPE)
+    {
+        omx_clap_ump_down(s, n, z, time, w);
+        return;
+    }
+
+    // the CLAP dialect
+    omx_clap_mpe_wanted_take(z);
+    status = (w[0] >> 20) & 0xfu;
+    channel = (w[0] >> 16) & 0xfu;
+    key = (uint8_t)((w[0] >> 8) & 0x7fu);
+    switch (status)
+    {
+    case 0x9:
+    case 0x8:
+        omx_clap_note_onoff_v(s, n, time, (uint8_t)channel, key, (double)(w[1] >> 16) / 65535.0, status == 0x9);
+        if (w[0] & 0xffu)       // an attribute: the note plays, what it adds is counted, never silently lost
+            omx_hosted_count(&s->notes_unmappable, 1);
+        if (n && z && status == 0x9)
+            omx_clap_mpe_note_start(s, n, z, time, (uint8_t)channel, key);
+        return;
+    case 0x6:                   // per-note pitch bend
+        omx_clap_ump_note_expr(s, n, time, CLAP_NOTE_EXPRESSION_TUNING, (uint8_t)channel, key,
+                               omx_clap_ump_bend(w[1]) * OMX_CLAP_UMP_NOTE_BEND_SEMITONES);
+        return;
+    case 0xa:                   // poly pressure
+        omx_clap_ump_note_expr(s, n, time, CLAP_NOTE_EXPRESSION_PRESSURE, (uint8_t)channel, key, omx_clap_ump_unit(w[1]));
+        return;
+    case 0x0:                   // registered per-note controller
+        switch (w[0] & 0xffu)
+        {
+        case OMX_CLAP_UMP_PNC_MODULATION:
+            omx_clap_ump_note_expr(s, n, time, CLAP_NOTE_EXPRESSION_VIBRATO, (uint8_t)channel, key, omx_clap_ump_unit(w[1]));
+            return;
+        case OMX_CLAP_UMP_PNC_VOLUME:
+            omx_clap_ump_note_expr(s, n, time, CLAP_NOTE_EXPRESSION_VOLUME, (uint8_t)channel, key, (double)w[1] / 2147483648.0);
+            return;
+        case OMX_CLAP_UMP_PNC_PAN:
+            omx_clap_ump_note_expr(s, n, time, CLAP_NOTE_EXPRESSION_PAN, (uint8_t)channel, key, omx_clap_ump_unit(w[1]));
+            return;
+        case OMX_CLAP_UMP_PNC_EXPRESSION:
+            omx_clap_ump_note_expr(s, n, time, CLAP_NOTE_EXPRESSION_EXPRESSION, (uint8_t)channel, key, omx_clap_ump_unit(w[1]));
+            return;
+        case OMX_CLAP_UMP_PNC_BRIGHTNESS:
+            omx_clap_ump_note_expr(s, n, time, CLAP_NOTE_EXPRESSION_BRIGHTNESS, (uint8_t)channel, key, omx_clap_ump_unit(w[1]));
+            return;
+        default:
+            omx_clap_ump_other(s, time, w);
+            return;
+        }
+    case 0xe:                   // channel pitch bend
+    case 0xd:                   // channel pressure
+    {
+        const int bend = status == 0xe;
+        const int32_t expression = bend ? CLAP_NOTE_EXPRESSION_TUNING : CLAP_NOTE_EXPRESSION_PRESSURE;
+        const double unit = bend ? omx_clap_ump_bend(w[1]) : omx_clap_ump_unit(w[1]);
+
+        if (n && z && omx_clap_mpe_apply(s, n, z, time, (uint8_t)channel, expression, unit))
+            return;
+        if (s->note_dialects & CLAP_NOTE_DIALECT_MIDI)
+        {
+            omx_clap_ump_down(s, n, z, time, w);
+            return;
+        }
+        omx_clap_expr_slot(s, time, expression, (int16_t)channel, -1, bend ? unit * s->bend_semitones : unit);
+        return;
+    }
+    case 0xb:                   // controller
+        if (key == 74 && n && z && omx_clap_mpe_apply(s, n, z, time, (uint8_t)channel, CLAP_NOTE_EXPRESSION_BRIGHTNESS, omx_clap_ump_unit(w[1])))
+            return;
+        // all sound off, all notes off and the RPN controllers do what they do in MIDI 1.0; the rest of a MIDI 2.0
+        // port's controllers keep their 32 bits
+        if ((s->note_dialects & (CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_MIDI2)) == CLAP_NOTE_DIALECT_MIDI2 &&
+            !(key == 120 || key >= 123 || key == 6 || key == 38 || (key >= 98 && key <= 101)))
+        {
+            omx_clap_ump_slot(s, time, w);
+            return;
+        }
+        omx_clap_ump_down(s, n, z, time, w);
+        return;
+    case 0xc:                   // program change
+        if ((s->note_dialects & (CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_MIDI2)) == CLAP_NOTE_DIALECT_MIDI2)
+        {
+            omx_clap_ump_slot(s, time, w);
+            return;
+        }
+        omx_clap_ump_down(s, n, z, time, w);
+        return;
+    case 0x2:                   // registered controller (RPN): MPE's configuration and bend range are read from it
+    case 0x3:                   // assignable controller (NRPN)
+        omx_clap_ump_down(s, n, z, time, w);
+        return;
+    default:                    // assignable per-note controller, relative controllers, per-note management
+        omx_clap_ump_other(s, time, w);
+        return;
+    }
+}
+
+/** RT: omx_clap_ump_in_ids with no note ids and no MPE zone. */
+static inline void omx_clap_ump_in(struct omx_clap_stage *s, uint32_t time, const uint32_t *words, size_t count)
+{
+    omx_clap_ump_in_ids(s, NULL, NULL, time, words, count);
 }
 
 /** RT: fill every main output channel the plugin reported constant from its sample 0. */

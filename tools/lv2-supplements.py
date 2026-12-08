@@ -30,7 +30,11 @@ HEADER = """# SPDX-License-Identifier: GPL-3.0-or-later
 
 
 def fill(template, values, base):
-    """`template` with each {s} the next of `values` counted from 0, each {n} from 1 (in order of appearance)"""
+    """`template` with each {s} the next of `values` counted from 0, each {n} from 1 (in order of appearance)
+
+    PRE: `template` is a string with no more {s} and {n} than `values` has integers.
+    POST: the string with every {s} and {n} replaced, `template` and `values` unchanged."""
+    assert template.count("{s}") + template.count("{n}") <= len(values), "fill: fewer values than placeholders"
     out, k = template, 0
     while "{s}" in out or "{n}" in out:
         i, j = out.find("{s}"), out.find("{n}")
@@ -41,12 +45,23 @@ def fill(template, values, base):
 
 
 def turtle_string(s):
+    """`s` as a Turtle string literal.
+
+    PRE: `s` holds no double quote, backslash, newline or carriage return (refused by SystemExit).
+    POST: `s` between double quotes."""
     if any(c in s for c in '"\\\n\r'):
         raise SystemExit("lv2-supplements: a label holds a character Turtle would need escaped: %r" % s)
     return '"%s"' % s
 
 
 def render(decl):
+    """The bundle's manifest.ttl, rendered from the declaration.
+
+    PRE: `decl` is the parsed declaration, a dict with its "families"; a range other than Path or String, a label
+    Turtle would need escaped, or a manifest saying "binary" is refused by SystemExit.
+    POST: the manifest text, every declared property an lv2:Parameter listed in its plugin's patch:writable (and
+    patch:readable when declared readable)."""
+    assert isinstance(decl, dict) and "families" in decl, "render: the declaration names no families"
     lines = [HEADER]
     for fam in decl["families"]:
         lines.append("\n# %s, read on %s\n" % (fam["name"], fam["read_on"]))
@@ -76,6 +91,10 @@ def render(decl):
 
 
 def main(argv):
+    """The command line the module docstring gives.
+
+    PRE: none (any other argument list prints the usage).
+    POST: 0 with the manifest written or found current; 1 when --check finds it is not; 2 with the usage printed."""
     if len(argv) == 4 and argv[1] == "--check":
         decl = json.load(open(argv[2]))
         path = os.path.join(argv[3], "manifest.ttl")

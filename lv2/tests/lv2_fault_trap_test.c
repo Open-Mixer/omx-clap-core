@@ -156,7 +156,7 @@ static int arm(int mode, int expect_signo)
     char why[OMX_CLAP_LV2_WHY_MAX] = "";
     const clap_plugin_entry_t *entry;
     struct lane a = {0}, b = {0};
-    struct omx_fault_trap_info info;
+    struct omx_fault_trap_info info = {0};
     clap_id id = 0;
     uint32_t b_runs;
     double a_db, b_db;

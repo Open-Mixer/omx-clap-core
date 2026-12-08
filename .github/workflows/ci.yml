@@ -36,7 +36,7 @@ env:
 jobs:
   trigger-gate:
     name: only this workflow runs on a pull request
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +46,7 @@ jobs:
 
   # no Fedora release written into a job: the cells come from check-matrix (rule 11-10, ruling D25)
   fedora-cells:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +58,7 @@ jobs:
   # alone (owner 2026-11-09). release.yml builds on a v* tag; fast-release dispatches this workflow on a release head.
   changes:
     name: what the pull request changes
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       packages: ${{ steps.diff.outputs.packages }}
@@ -73,7 +73,7 @@ jobs:
 
   version:
     name: VERSION agrees with the spec and debian/changelog
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -92,7 +92,7 @@ jobs:
   # holds the spec, debian/control and workflows to its no-ceiling rule; tests/no_floors_check.py (make test) refuses a floor
   deps-render:
     name: no ceilings (deps-render, no deps.txt)
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +100,7 @@ jobs:
   # the Fedora cells the contract, build and two sabotage jobs run, and the rpm job's: check-matrix's answer
   # (Fedora 45 alone: the fc44 builds are dropped; the quick set while a release wave is open, the whole matrix declared here otherwise)
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       rpm: ${{ steps.m.outputs.rpm }}
@@ -138,7 +138,7 @@ jobs:
     needs: checks
     if: needs.checks.outputs.rpm-count != '0'
     name: data/ read back through omx-contract's reader, the committed headers and ts module its render (${{ matrix.cell.image }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -216,7 +216,7 @@ jobs:
 
   docs:
     name: make docs (the public headers are fully documented)
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     # in a container like the other jobs that install packages: apt on the runner host could not resolve the Ubuntu
     # mirrors (2026-11-11, four runs in a row) while the container jobs of the same runs installed theirs
@@ -255,7 +255,7 @@ jobs:
   # lint says (a lint step before make test in the same job skipped the suite on its red, and hid every red behind it)
   lint:
     name: the licence headers and no upward dependency
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -269,7 +269,7 @@ jobs:
     needs: checks
     if: needs.checks.outputs.rpm-count != '0'
     name: build and test (${{ matrix.cell.image }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 70
     strategy:
       fail-fast: false
@@ -735,7 +735,7 @@ jobs:
     needs: checks
     name: the sabotage of the host's chain guards (${{ matrix.cell.image }})
     if: (github.event_name != 'pull_request') && needs.checks.outputs.rpm-count != '0'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     # the arms run side by side, as many as the runner has processors (CHAIN_SABOTAGE_PARALLEL), each in copies of
     # one build: a few minutes, with room for an arm stopped once at CHAIN_SABOTAGE_ARM_SECONDS and tried again
     timeout-minutes: 20
@@ -808,7 +808,7 @@ jobs:
     needs: checks
     name: the sabotage of the no-copy LV2 adapter (${{ matrix.cell.image }})
     if: (github.event_name != 'pull_request') && needs.checks.outputs.rpm-count != '0'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false

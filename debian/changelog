@@ -1,3 +1,10 @@
+omx-clap-host (0.39.0) unstable; urgency=medium
+
+  * Wave devel-wave-2026-12-07-n36, one train: Open-Mixer/omx-clap-core #315
+    #316 #323 #325 #333
+
+ -- Pau Aliagas <linuxnow@gmail.com>  Tue, 08 Dec 2026 19:35:43 +0100
+
 omx-clap-host (0.38.2) unstable; urgency=medium
 
   * The LV2 worker thread sleeps until a request is scheduled, no 1 ms poll

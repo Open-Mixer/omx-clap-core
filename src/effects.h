@@ -142,6 +142,8 @@ int effects_transport(int rolling, double bpb, double bpm);
 int effects_transport_sync(const char *mode);
 /* -t, before the first add: every plugin reads the JACK transport instead of the host's */
 void effects_follow_jack_transport(int on);
+/* --ump-input: UMP_INPUT_OFF, UMP_INPUT_ALSA or UMP_INPUT_JACK (ump_input.h), before effects_init */
+void effects_set_ump_input(int mode);
 /* -c, before the first add: the lane's width, 1 or 2, asked of a plugin whose main ports differ (request_layout) */
 void effects_set_lane_channels(uint32_t channels);
 /* the CPU idle hold's word, as --idle-hold and the idle_hold command take it: "off", or a latency in microseconds, 0 for

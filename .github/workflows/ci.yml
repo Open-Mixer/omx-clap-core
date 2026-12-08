@@ -473,6 +473,16 @@ jobs:
             echo "::warning::test-jack-notes-out SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
           fi
 
+      # The MIDI 2.0 input from PipeWire's JACK raw UMP port the same way (plugin-hostd#363): nine packets into the
+      # CLAP, MIDI and MIDI 2.0 dialects, read back value for value and frame for frame.
+      - name: Test the MIDI 2.0 input over jack
+        run: |
+          if unshare --user --map-root-user --net --pid --fork --mount-proc true; then
+            make test-jack-ump-pw
+          else
+            echo "::warning::test-jack-ump-pw SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
+          fi
+
       # The meters over jack the same way: monitor_output on each derived symbol and the output_set lines of the feedback socket.
       - name: Test the meters over jack
         run: |
@@ -957,6 +967,8 @@ jobs:
               /usr/libexec/omx-clap-host/tests/jack_meter_source /usr/libexec/omx-clap-host/tests/socket_conformance.py \
               /usr/libexec/omx-clap-host/tests/fake_state.clap /usr/libexec/omx-clap-host/tests/fault-0.clap \
               /usr/libexec/omx-clap-host/tests/clap_layout_pin \
+              /usr/libexec/omx-clap-host/tests/fake_event_log.clap /usr/libexec/omx-clap-host/tests/jack_ump_probe \
+              /usr/libexec/omx-clap-host/tests/ump_log_check.py /usr/libexec/omx-clap-host/tests/ump_seq_send \
               /usr/share/licenses/omx-clap-host-tests/COPYING /usr/share/doc/omx-clap-host-tests/README.md | sort > expected.txt
             diff -u expected.txt files.txt
             rpm -qp --requires "$rpm" | tee requires.txt
@@ -1237,6 +1249,8 @@ jobs:
             ./usr/libexec/omx-clap-host/tests/jack_meter_source ./usr/libexec/omx-clap-host/tests/socket_conformance.py \
             ./usr/libexec/omx-clap-host/tests/fake_state.clap ./usr/libexec/omx-clap-host/tests/fault-0.clap \
             ./usr/libexec/omx-clap-host/tests/clap_layout_pin \
+            ./usr/libexec/omx-clap-host/tests/fake_event_log.clap ./usr/libexec/omx-clap-host/tests/jack_ump_probe \
+            ./usr/libexec/omx-clap-host/tests/ump_log_check.py ./usr/libexec/omx-clap-host/tests/ump_seq_send \
             | sort > tests-expected.txt
           diff -u tests-expected.txt tests-files.txt
           dpkg -I debs/omx-clap-host-tests_*.deb | grep -E '^ Depends:.*omx-clap-host \(= '

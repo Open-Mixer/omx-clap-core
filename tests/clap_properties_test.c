@@ -10,6 +10,9 @@
  *            the positive control), and get reads the path back
  *   text     the label round-trips byte for byte, multi-byte UTF-8 included
  *   state    a state saved and loaded into a fresh instance keeps the path and the level
+ *   portable a state saved into a folder that holds the file names it relative to that folder; the folder moved whole,
+ *            a fresh instance loaded from the new place plays at -12.00 dB and reads the file at its new place
+ *            (lv2-as-clap-adapter spec §6.5, owner 2026-12-04)
  *   asked    the #asked twin, Sfizz's way (plugin-hostd#396): it echoes no set, holds a path only once it read the file,
  *            and answers a patch:Get with an object of its own type on an output that lists more than patch:Message.
  *            Its value is what the plugin answers: "" right after the set while the file is unread (never the host's
@@ -23,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include "clap_host.h"
 #include "omx_clap_lv2.h"
@@ -246,6 +250,61 @@ int main(int argc, char **argv)
     CHECK(find(b, "label", &text) && reads_back(b, text.id, label), "and the label");
     omx_clap_host_unpublish(b, 10, 1000000);
     omx_clap_host_close(b);
+
+    /* portable: the file inside the state's folder is stored relative, and the folder moves */
+    {
+        char folder1[PATH_MAX / 2], folder2[PATH_MAX / 2], samples[PATH_MAX], inner[PATH_MAX + 16], moved[PATH_MAX];
+
+        snprintf(folder1, sizeof(folder1), "%.*s/snap1", PATH_MAX / 4, dir);
+        snprintf(folder2, sizeof(folder2), "%.*s/snap2", PATH_MAX / 4, dir);
+        snprintf(samples, sizeof(samples), "%s/samples", folder1);
+        snprintf(inner, sizeof(inner), "%s/gain.txt", samples);
+        snprintf(moved, sizeof(moved), "%s/samples/gain.txt", folder2);
+        if (mkdir(folder1, 0700) != 0 || mkdir(samples, 0700) != 0 || !(f = fopen(inner, "w")))
+            return 2;
+        fprintf(f, "-12\n");
+        fclose(f);
+        if (!(a = open_one(entry, NULL, 0)))
+            return 1;
+        unset = level_steady(a);
+        CHECK(find(a, "gainfile", &path) && omx_clap_host_property_set(a, path.id, inner, why) == 0, "portable: the path is set (%s)", why);
+        (void)level_after(a, unset, 1e-6f);
+        set = level_steady(a);
+        CHECK(fabs(20.0 * log10((double)set / (double)unset) + 12.0) < 0.01, "portable: -12.00 dB (%.3f)",
+              20.0 * log10((double)set / (double)unset));
+        omx_clap_lv2_state_folder_set(folder1);
+        CHECK(omx_clap_host_state_save(a, state, sizeof(state) - 1u, &state_len) == 0 && state_len > 0,
+              "portable: the state saves into its folder");
+        omx_clap_lv2_state_folder_set(NULL);
+        state[state_len] = '\0';
+        CHECK(!strstr((const char *)state, folder1) && strstr((const char *)state, "\"samples/gain.txt\""),
+              "portable: the state names the file relative to its folder, never %s", folder1);
+        if (getenv("PROPERTIES_TEST_DUMP"))
+            fwrite(state, 1, state_len, stderr);
+        omx_clap_host_unpublish(a, 10, 1000000);
+        omx_clap_host_close(a);
+        CHECK(rename(folder1, folder2) == 0, "portable: the folder moves whole to %s", folder2);
+        // the load names the folder it reads from; the restore runs at the activate after it, the folder named no more
+        omx_clap_lv2_state_folder_set(folder2);
+        {
+            char lwhy[OMX_CLAP_WHY_MAX] = "";
+
+            b = NULL;
+            CHECK(omx_clap_host_open_entry(entry, FIXTURE_URI, &b, lwhy) == 0 && b, "portable: a fresh instance opens (%s)", lwhy);
+            if (!b)
+                return 1;
+            CHECK(omx_clap_host_state_load(b, state, state_len) == 0, "portable: it loads the state from the moved folder");
+            omx_clap_lv2_state_folder_set(NULL);
+            CHECK(omx_clap_host_activate(b, RATE, BLOCK, lwhy) == 0, "portable: it activates (%s)", lwhy);
+            omx_clap_host_publish(b, pthread_self());
+        }
+        restored = level_steady(b);
+        CHECK(fabs(20.0 * log10((double)restored / 0.5) + 12.0) < 0.01, "portable: the moved state plays at -12.00 dB (%.3f)",
+              20.0 * log10((double)restored / 0.5));
+        CHECK(find(b, "gainfile", &path) && reads_back(b, path.id, moved), "portable: and reads the file at its new place");
+        omx_clap_host_unpublish(b, 10, 1000000);
+        omx_clap_host_close(b);
+    }
 
     /* asked: the value is the plugin's, asked of it, never the host's last write */
     if (!(a = open_uri(entry, ASKED_URI, NULL, 0)))

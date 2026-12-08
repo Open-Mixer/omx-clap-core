@@ -4,6 +4,13 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- A state is portable with its folder (lv2-as-clap-adapter spec §6.5, owner 2026-12-04): `state_save <dir>` stores an
+  LV2 plugin's file under `<dir>` relative to it, and `state_load <dir>` resolves a relative path against the folder it
+  loads from, at the restore an activate brings later too. The folder moved whole restores the same files; any other
+  path stays absolute. `omx_clap_lv2_state_folder_set` names the folder. Sfizz through plugin-hostd stored
+  `file:///.../snap1/...tone.sfz` and, the folder moved, played -inf dBFS after the load. `make test-properties` arm
+  portable: the state names "samples/gain.txt", the moved folder plays at -12.00 dB and reads the file at its new place;
+  two sabotage arms (no folder map at the save, none at the restore) red.
 - The in-process stage's fault trap (#319), what a host that runs plugins on its own audio thread needs before a
   third-party plugin (an LV2 through the adapter as much as a CLAP) runs there. `omx_fault_trap_install` (once per
   process) puts SIGSEGV, SIGBUS and SIGFPE handlers in (SA_SIGINFO, SA_ONSTACK, SA_NODEFER), each chaining to the one it replaced; `omx_fault_trap_thread_arm` gives the audio

@@ -559,3 +559,5 @@ The file `VERSION` holds the one version of the whole tree: the programs, `libom
 source file spells it. A release is: put the
 version in `VERSION`, the spec's `Version` and a new top entry of `debian/changelog`, run `make render-domain` and commit `contract.d/hosting/hosting.json` (it carries `VERSION`; see the README's release steps), and tag `v<version>`. `make version-check` and the version job in CI refuse a tree
 whose files disagree. There is no changelog file: git history is the changelog.
+
+The contract ratchet: `make contract-ratchet` runs omx-contract's installed `omx-contract-ratchet` (its `docs/contract-ratchet.md`) against the merge base with devel; every exported C function a change touches needs a doc comment with `PRE:` and `POST:` lines and its PRE checked (an `assert`, or `OMXC_PRE` from `<omxcontract/omx_check.h>`; `OMXC_RT_PRE` on the audio thread, compiled out under `NDEBUG`), and every touched public Python function a docstring with both lines. Old code gets its contract when it is next touched.

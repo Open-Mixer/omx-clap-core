@@ -31,6 +31,7 @@
 ************************************************************************************************************************
 */
 
+#include <assert.h>
 #include <ctype.h>
 #include <fcntl.h>
 #include <spawn.h>
@@ -4944,9 +4945,12 @@ int effects_state_save(const char *dir)
     char filename[PATH_MAX];
     int i, ret, error = SUCCESS;
 
+    assert(dir != NULL);
     if (access(dir, F_OK) != 0 && mkdir(dir, 0755) != 0)
         return ERR_HOST_CANT_LOAD_STATE;
 
+    // an LV2 plugin's file under the folder is stored relative to it: the folder moved whole keeps its files
+    omx_clap_lv2_state_folder_set(dir);
     LIVE_EACH_INSTANCE(i)
     {
         if ((unsigned)i >= OMX_HOSTED_STAGE_MAX_PLUGIN_INSTANCES)
@@ -4958,6 +4962,7 @@ int effects_state_save(const char *dir)
         else if (ret != SUCCESS)
             error = ret;
     }
+    omx_clap_lv2_state_folder_set(NULL);
     return error;
 }
 
@@ -4966,6 +4971,9 @@ int effects_state_load(const char *dir)
     char filename[PATH_MAX];
     int i, ret, error = SUCCESS;
 
+    assert(dir != NULL);
+    // an LV2 plugin's relative path resolves against the folder it is loaded from, now and at a later restore
+    omx_clap_lv2_state_folder_set(dir);
     LIVE_EACH_INSTANCE(i)
     {
         if ((unsigned)i >= OMX_HOSTED_STAGE_MAX_PLUGIN_INSTANCES)
@@ -4981,6 +4989,7 @@ int effects_state_load(const char *dir)
             error = ret;
         }
     }
+    omx_clap_lv2_state_folder_set(NULL);
     return error;
 }
 

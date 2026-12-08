@@ -1,0 +1,28 @@
+#http://lv2plug.in/ns/lv2core#Plugin# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+# The order twins' bundle (lv2_patch_fixture.c, the patch fixture's binary built again for this bundle): three
+# plugins whose numeric patch:writable properties carry their pg:group and display priorities (lv2_param_order.h).
+# This bundle holds two shapes the LV2 specifications do not define and real plugins and hosts use, so lv2_validate
+# reports them; make test-lv2-validate checks it reports those and nothing else (lv2/tests/lv2_validate_offspec.sh):
+#   pg:group on an lv2:Parameter: port-groups.ttl gives pg:group the domain lv2:Port; Pianoteq 9's dsp.ttl groups its
+#     patch parameters so, and Zynthian pages them by it;
+#   lv2:displayPriority: the specifications name pprops:displayPriority; Zynthian's reader (zynthian_lv2.py) and
+#     zynthian-sys's layout bundles use lv2core's, the word lv2_param_order.h reads.
+# omx-patch-fixture.lv2 keeps the shapes the specifications define, and validates with no error.
+@prefix lv2:  <http://lv2plug.in/ns/lv2core#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<urn:openmixer:test:patch-fixture#order>
+    a lv2:Plugin ;
+    lv2:binary <omx-patch-order.so> ;
+    rdfs:seeAlso <omx-patch-order.ttl> .
+
+<https://www.modartt.com/lv2/Pianoteq9>
+    a lv2:Plugin ;
+    lv2:binary <omx-patch-order.so> ;
+    rdfs:seeAlso <omx-patch-order.ttl> .
+
+<https://www.modartt.com/lv2/Pianoteq9Plain>
+    a lv2:Plugin ;
+    lv2:binary <omx-patch-order.so> ;
+    rdfs:seeAlso <omx-patch-order.ttl> .

@@ -1837,6 +1837,7 @@ FIXTURES_CFLAGS = $(CFLAGS)
 include tests/fixtures.mk
 LV2_BUNDLES = build/lv2/omx-host-fixture.lv2/omx-host-fixture.so build/lv2/omx-worker-gain.lv2/omx-worker-gain.so \
               build/lv2/omx-lv2-fakes.lv2/omx-lv2-fakes.so build/lv2/omx-patch-fixture.lv2/omx-patch-fixture.so \
+              build/lv2/omx-patch-order.lv2/omx-patch-order.so \
               build/lv2/omx-property-fixture.lv2/omx-property-fixture.so \
               build/lv2/omx-midi-echo.lv2/omx-midi-echo.so \
               build/lv2/omx-time-probe.lv2/omx-time-probe.so \
@@ -1933,6 +1934,13 @@ build/lv2/omx-lv2-fakes.lv2/omx-lv2-fakes.so: $(LV2_FIXTURE_DIR)/lv2_fakes.c $(L
 build/lv2/omx-patch-fixture.lv2/omx-patch-fixture.so: $(LV2_FIXTURE_DIR)/lv2_patch_fixture.c $(wildcard $(LV2_FIXTURE_DIR)/omx-patch-fixture.lv2/*.ttl)
 	@mkdir -p $(@D)
 	cp $(LV2_FIXTURE_DIR)/omx-patch-fixture.lv2/*.ttl $(@D)/
+	$(CC) $(LV2_FIXTURE_CFLAGS) -o $@ $< -lm
+
+# the order twins: the patch fixture's binary again, beside the TTL that groups and orders its parameters in the shapes
+# the LV2 specifications do not define (omx-patch-order.lv2/manifest.ttl says which; test-lv2-validate holds them)
+build/lv2/omx-patch-order.lv2/omx-patch-order.so: $(LV2_FIXTURE_DIR)/lv2_patch_fixture.c $(wildcard $(LV2_FIXTURE_DIR)/omx-patch-order.lv2/*.ttl)
+	@mkdir -p $(@D)
+	cp $(LV2_FIXTURE_DIR)/omx-patch-order.lv2/*.ttl $(@D)/
 	$(CC) $(LV2_FIXTURE_CFLAGS) -o $@ $< -lm
 
 # the file and text properties of stage 3 (lv2-as-clap-adapter spec §10.3, #15)
@@ -2137,10 +2145,13 @@ lv2-stage2-kinds:
 .PHONY: lv2-stage2-kinds
 
 # the fixture bundles against the LV2 specifications, with lv2_validate (the lv2 package's) when it is installed; the
-# Pianoteq layout bundle is data about another bundle's parameters, undefined without it, so it is not validated alone
+# Pianoteq layout bundle is data about another bundle's parameters, undefined without it, so it is not validated alone;
+# the order twins' bundle holds two shapes the specifications do not define on purpose, and lv2_validate must report
+# those and nothing else (lv2/tests/lv2_validate_offspec.sh)
 test-lv2-validate: $(LV2_BUNDLES)
 	@if command -v lv2_validate >/dev/null && command -v sord_validate >/dev/null; then \
-	    for b in build/lv2/*.lv2; do case $$b in *zynthian-pianoteq-layout.lv2) continue;; esac; lv2_validate $$b/*.ttl 2>&1 | tail -1 | tee build/lv2/validate.txt; grep -q '^Found 0 errors' build/lv2/validate.txt || exit 1; done; \
+	    for b in build/lv2/*.lv2; do case $$b in *zynthian-pianoteq-layout.lv2|*omx-patch-order.lv2) continue;; esac; lv2_validate $$b/*.ttl 2>&1 | tail -1 | tee build/lv2/validate.txt; grep -q '^Found 0 errors' build/lv2/validate.txt || exit 1; done; \
+	    ./lv2/tests/lv2_validate_offspec.sh build/lv2/omx-patch-order.lv2 || exit 1; \
 	    echo "ok   every fixture bundle validates"; \
 	else echo "lv2_validate or sord_validate is not installed: the fixture bundles were not validated"; fi
 .PHONY: test-lv2-validate

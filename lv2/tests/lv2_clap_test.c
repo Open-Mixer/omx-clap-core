@@ -138,6 +138,7 @@ int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*fn)(voi
 
 static char g_fixture[PATH_MAX], g_wg[PATH_MAX], g_fakes[PATH_MAX], g_fakes_so[PATH_MAX + 32], g_wg_so[PATH_MAX + 32];
 static char g_patch[PATH_MAX], g_patch_so[PATH_MAX + 32];
+static char g_order[PATH_MAX];          // the order twins' bundle: the patch fixture's binary, its parameters grouped
 static char g_ptlayout[PATH_MAX];       // the Pianoteq layout bundle: data only, a copy of zynthian-sys's
 static char g_midi[PATH_MAX], g_midi_so[PATH_MAX + 32];
 static char g_direct[PATH_MAX], g_direct_so[PATH_MAX + 32];
@@ -1216,7 +1217,7 @@ static void t_patch_order(double rate)
     uint32_t n, k;
     int ascending = 1;
 
-    if (rig_up(&g, g_patch, FIXTURE_PATCH_URI "#order", rate, MAXB) != 0)
+    if (rig_up(&g, g_order, FIXTURE_PATCH_URI "#order", rate, MAXB) != 0)
         return;
     n = list_params(&g, names, modules, ids, 16);
     CHECK(listing_is(names, modules, n, generic, 7),
@@ -1224,7 +1225,7 @@ static void t_patch_order(double rate)
     rig_down(&g);
 
     // the ids are the URIs' order, not the listing's: alpha, beta, delta, epsilon, gamma
-    if (rig_up(&g, g_patch, FIXTURE_PATCH_URI "#order", rate, MAXB) != 0)
+    if (rig_up(&g, g_order, FIXTURE_PATCH_URI "#order", rate, MAXB) != 0)
         return;
     {
         clap_id id_of[5] = { 0 };
@@ -1238,7 +1239,7 @@ static void t_patch_order(double rate)
     rig_down(&g);
 
     // without the layout bundle (the plugin's URI is named by no bundle): the generic rule, the URIs' order
-    if (rig_up(&g, g_patch, "https://www.modartt.com/lv2/Pianoteq9Plain", rate, MAXB) != 0)
+    if (rig_up(&g, g_order, "https://www.modartt.com/lv2/Pianoteq9Plain", rate, MAXB) != 0)
         return;
     n = list_params(&g, names, modules, ids, 16);
     CHECK(listing_is(names, modules, n, plain, 10),
@@ -1247,13 +1248,13 @@ static void t_patch_order(double rate)
 
     // the layout bundle into the world as omx-clap-host loads a plugin's data bundles (lv2_locate_data, src/effects.c)
     CHECK(omx_clap_lv2_load_data(g_ptlayout) == 0, "order %.0f: the Pianoteq layout bundle loads as data", rate);
-    if (rig_up(&g, g_patch, "https://www.modartt.com/lv2/Pianoteq9", rate, MAXB) != 0)
+    if (rig_up(&g, g_order, "https://www.modartt.com/lv2/Pianoteq9", rate, MAXB) != 0)
         return;
     n = list_params(&g, names, modules, ids, 16);
     CHECK(listing_is(names, modules, n, pianoteq, 10),
           "order %.0f: with the layout bundle loaded, a Pianoteq-shaped plugin opens with Volume, Condition, Dynamics, Post Effect Gain on Main, then Zynthian's rows, then the rest by URI; the pages are its own groups", rate);
     rig_down(&g);
-    if (rig_up(&g, g_patch, "https://www.modartt.com/lv2/Pianoteq9Plain", rate, MAXB) != 0)
+    if (rig_up(&g, g_order, "https://www.modartt.com/lv2/Pianoteq9Plain", rate, MAXB) != 0)
         return;
     n = list_params(&g, names, modules, ids, 16);
     CHECK(listing_is(names, modules, n, plain, 10), "order %.0f: the layout bundle does not reach a plugin it does not name", rate);
@@ -5071,6 +5072,8 @@ int main(int argc, char **argv)
     abs_dir(dir, g_fakes);
     snprintf(dir, sizeof(dir), "%somx-patch-fixture.lv2", build);
     abs_dir(dir, g_patch);
+    snprintf(dir, sizeof(dir), "%somx-patch-order.lv2", build);
+    abs_dir(dir, g_order);
     snprintf(dir, sizeof(dir), "%szynthian-pianoteq-layout.lv2", build);
     abs_dir(dir, g_ptlayout);
     snprintf(g_patch_so, sizeof(g_patch_so), "%somx-patch-fixture.so", g_patch);

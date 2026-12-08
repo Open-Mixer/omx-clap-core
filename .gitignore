@@ -36,6 +36,10 @@ tests/thread_pool_bench
 tests/chain_bench
 tests/fake_mover.clap
 tests/jack_synth_probe
+tests/jack_ump_probe
+tests/ump_seq_send
+tests/ump_input_test
+tests/fake_event_log.clap
 tests/jack_transport_ctl
 tests/fake_transport.clap
 tests/jack_notes_out_probe
@@ -70,6 +74,7 @@ lv2/tests/lv2_host_test
 lv2/tests/lv2_patch_test
 lv2/tests/lv2_features_test
 lv2/tests/lv2_clap_test
+lv2/tests/lv2_fault_trap_test
 /libomx-clap-lv2.a
 lv2/*/*.o
 lv2/tests/lv2_cost

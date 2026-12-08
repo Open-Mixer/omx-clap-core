@@ -11,6 +11,24 @@ Lines for the next release; the release moves them into debian/changelog and the
   `file:///.../snap1/...tone.sfz` and, the folder moved, played -inf dBFS after the load. `make test-properties` arm
   portable: the state names "samples/gain.txt", the moved folder plays at -12.00 dB and reads the file at its new place;
   two sabotage arms (no folder map at the save, none at the restore) red.
+- The in-process stage's fault trap (#319), what a host that runs plugins on its own audio thread needs before a
+  third-party plugin (an LV2 through the adapter as much as a CLAP) runs there. `omx_fault_trap_install` (once per
+  process) puts SIGSEGV, SIGBUS and SIGFPE handlers in (SA_SIGINFO, SA_ONSTACK, SA_NODEFER), each chaining to the one it replaced; `omx_fault_trap_thread_arm` gives the audio
+  thread its signal stack. An instance's process call then runs inside a guarded region: a SIGSEGV or SIGBUS at an
+  address inside that instance's own bounce mapping (its guard pages), or a SIGFPE, returns into the host
+  (siglongjmp), the stage is faulted `OMX_HOSTED_FAULT_TRAPPED` for good and carries dry from that block on, and stop,
+  deactivate, restart, activate and close never call the plugin again (close leaks it). Any other fault, and any fault
+  outside a guarded call, goes to the previous handler or the default action: the process dies. The handler allocates
+  nothing and takes no lock. `omx_clap_host_trapped` reads the signal and address, `omx_clap_host_fault_code` the
+  existing word (`hosting.stability.crashed-live-on-this-rig`; the non-finite and process-error faults answer theirs).
+  `omx-fault.lv2`, a -20 dB stereo pad whose run() faults on demand (its `fault` port: guard overrun, wild store,
+  divide by zero), ships as test-fixture sources with the devel package (`make -f fixtures.mk lv2-fault`).
+  `make test-fault-trap`, every arm in a child at 48 kHz / 128: overrun and divide CONTAINED, the faulting pad's lane
+  its input bit for bit in 400 of 400 blocks after the fault, the other pad -20.00 dB of its input before and after,
+  400 of 400 blocks run; the overrun's address in the faulting pad's own mapping (its upper guard page); a wild store
+  and the host's own NULL store NOT contained (SIGSEGV). `make test-fault-trap-sabotage`: built -DOMX_NO_TRAP the
+  overrun and divide children die by signals 11 and 8; the region test dropped, the wild store is swallowed. Red both.
+
 - `patch_get` of a file or text property answers the value the plugin holds, not the host's last write
   (plugin-hostd#396): omx-clap-host asks the plugin (a `patch:Get` naming the property, `omx_clap_lv2_patch_text_ask`)
   and waits for its answer, up to 200 ms. The adapter reads Sfizz's answer at last: its `automate` output lists
@@ -39,6 +57,28 @@ Lines for the next release; the release moves them into debian/changelog and the
   instrument (it had audio-effect), as the scan reports it.
   `make test-chain-instrument`: synth -> x 0.1 reads 0.05567 RMS (-25.09 dBFS), two synths layered 0.11133; the line
   answered -902 before.
+- MIDI 2.0 into the one note translation layer (plugin-hostd#363): `omx_clap_ump_in_ids` / `omx_clap_host_ump_in`
+  read a Universal MIDI Packet through the same note ids and MPE zones as MIDI 1.0. Message type 2 is read as its MIDI
+  1.0 bytes; message type 4 by the plugin's dialect: CLAP gets notes with their 16-bit velocity whole, per-note pitch
+  bend as TUNING, poly pressure as PRESSURE and per-note controllers #1, #7, #10, #11 and #74 as VIBRATO, VOLUME, PAN,
+  EXPRESSION and BRIGHTNESS on the note's id, channel bend and pressure at 32 bits (per note in an MPE zone); MIDI2
+  gets the packet unchanged; MIDI and MIDI_MPE get the standard downgrade (`omx_clap_midi1_from_midi2`), what has no
+  MIDI 1.0 form counted unmappable. tests/clap_stage_test t_ump, closed form at 6 rates, no RT allocation;
+  `make test-ump-sabotage` reds it six ways (note id lost, velocity cut to 7 bits, 32-bit controller cut, downgrade
+  sending velocity 0, per-note bend off its frame, message type 2 misread).
+- omx-clap-host reads MIDI 2.0 (plugin-hostd#363): `--ump-input=<off|alsa|jack>`, its default `$OMX_CLAP_UMP_INPUT`
+  (how a worker plugin-hostd starts gets it). `alsa`: one ALSA sequencer client in UMP MIDI 2.0 mode, a port
+  `effect_<N>` per instance and no `midi_in`; a reader thread dates each packet in JACK's clock and a lock-free ring
+  hands it to the audio thread, which places it on its frame one period late (`src/ump_input.h`). `jack`: `midi_in` of
+  PipeWire's `32 bit raw UMP` type. `note_input` answers `alsa-seq:<client>:<port>` or `midi_in`: one place only.
+  Built with alsa-lib >= 1.2.10 when pkg-config finds it (`ALSA=0` drops it). tests/ump_input_test (closed form);
+  `make test-jack-ump-pw` (PipeWire, frames exact) and `make test-jack-ump-alsa` (desk: jackd dummy, a virtual UMP
+  device, frames within 1 of the schedule at 48 kHz): per-note bend +24 on its note id 480 frames after the note on,
+  velocity 0xabcd and 32-bit values uncut, the MIDI dialect downgraded, MIDI 2.0 word for word.
+  In a chain (#300) a member hears its head's packets at the head's frames, and its own port is left unread while it is
+  one, as with JACK MIDI it hears the head's midi_in: `make test-jack-ump-alsa`'s chain arm, the sequence played into a
+  MIDI 2.0 head's port and its CLAP layer's, the layer logs every packet once at its frame; red with the layer fed
+  nothing (an empty log) and red with the layer reading its own port too (every event twice).
 - A modulation or a gesture is a record of its own kind (#287): the CLAP event type rides in the record's padding (0 a
   plain value) and the stage's event sink builds that event with the plugin's cookie, where the instance kept 512 tags
   (8 KB) to rewrite a value event when the plugin read it. `omx_clap_param_push_kind` and `omx_hosted_queue_push_typed`

@@ -240,3 +240,16 @@ OMX_CLAP_CORE_0.38
   global:
     omx_clap_host_param_by_symbol;
 } OMX_CLAP_CORE_0.36;
+
+/* added in 0.39.0: the in-process stage's fault trap (#319) */
+OMX_CLAP_CORE_0.39
+{
+  global:
+    omx_fault_trap_install;
+    omx_fault_trap_installed;
+    omx_fault_trap_thread_arm;
+    omx_fault_trap_call;
+    omx_clap_stage_process_trapped;
+    omx_clap_host_trapped;
+    omx_clap_host_fault_code;
+} OMX_CLAP_CORE_0.38;

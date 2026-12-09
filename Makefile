@@ -291,6 +291,8 @@ BINDIR = $(PREFIX)/bin
 LIBDIR = $(PREFIX)/lib
 INCLUDEDIR = $(PREFIX)/include
 DATADIR = $(PREFIX)/share
+# the LV2 path directory the supplement bundle goes to: data only, so the arch-independent one every default path holds
+LV2DIR = $(PREFIX)/lib/lv2
 MANDIR = $(DATADIR)/man/man1
 LIBEXECDIR = $(PREFIX)/libexec
 UDEVDIR = $(PREFIX)/lib/udev/rules.d
@@ -508,7 +510,7 @@ catalog-gate:
 	node tests/domain-data.mjs contract.d/hosting/hosting.json build/catalog-gate/data/hosting-domain.json
 	$(OMX_CONTRACT) translate --check --owner build/catalog-gate
 
-install: install-lib install-rt-gate-graphs install-lv2 install-tests install-fixtures install_man install-contract
+install: install-lib install-rt-gate-graphs install-lv2 install-supplements install-tests install-fixtures install_man install-contract
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(UDEVDIR)
 	install -m 755 $(PROG) $(SCAN_PROG) $(DESTDIR)$(BINDIR)
 	install -d $(DESTDIR)$(DATADIR)/omx-clap-host
@@ -618,6 +620,7 @@ TEST_PLAIN = test-ci-runs-test-list \
     test-thread-pool \
     test-properties \
     test-properties-sabotage \
+    test-supplements \
     test-state-busy \
     test-rt-gate-control \
     test-rt-gate \
@@ -862,6 +865,31 @@ tests/clap_properties_test: tests/clap_properties_test.c $(CORE_SRC) $(CORE_HEAD
 .PHONY: test-properties
 test-properties: tests/clap_properties_test build/lv2/omx-property-fixture.lv2/omx-property-fixture.so
 	./tests/clap_properties_test $(abspath build/lv2)
+
+# the supplement bundle (lv2/supplements, plugin-hostd#417): what a plugin takes but its TTL does not list, read beside it.
+# check-supplements: the committed bundle is what its declaration renders. test-supplements: a copy of the property
+# fixture whose TTL lists no property (an LSP sampler's shape) fails clap_properties_test alone (the defect, red), and
+# passes it with the fixture's declared supplement, rendered by the same tool, loaded as its data bundle (green)
+SUPPLEMENTS_BUNDLE = lv2/supplements/omx-lv2-supplements.lv2
+.PHONY: check-supplements test-supplements install-supplements
+check-supplements:
+	python3 tools/lv2-supplements.py --check lv2/supplements/supplements.json $(SUPPLEMENTS_BUNDLE)
+	@grep -q binary $(SUPPLEMENTS_BUNDLE)/manifest.ttl && { echo "FAIL supplements: the manifest says 'binary': omx-clap-host would take it for a plugin's bundle" >&2; exit 1; } || true
+test-supplements: check-supplements tests/clap_properties_test build/lv2/omx-property-fixture.lv2/omx-property-fixture.so
+	rm -rf build/supplements && mkdir -p build/supplements/lv2/omx-property-fixture.lv2 build/supplements/data
+	cp build/lv2/omx-property-fixture.lv2/omx-property-fixture.so build/lv2/omx-property-fixture.lv2/manifest.ttl build/supplements/lv2/omx-property-fixture.lv2/
+	sed -e '/patch:writable/d' -e '/patch:readable/d' build/lv2/omx-property-fixture.lv2/omx-property-fixture.ttl > build/supplements/lv2/omx-property-fixture.lv2/omx-property-fixture.ttl
+	! grep -Eq 'patch:(writable|readable)' build/supplements/lv2/omx-property-fixture.lv2/omx-property-fixture.ttl
+	python3 tools/lv2-supplements.py tests/lv2_supplements_fixture.json build/supplements/data
+	@if ./tests/clap_properties_test $(abspath build/supplements/lv2) > build/supplements/red.log 2>&1; then \
+	    echo "FAIL supplements: the fixture with no property listed passed alone: it does not show the defect" >&2; exit 1; fi
+	@grep -q "FAIL the plugin presents its two properties (0)" build/supplements/red.log \
+	    || { echo "FAIL supplements: the red run failed for another reason, see build/supplements/red.log" >&2; exit 1; }
+	@echo "ok   red: the fixture whose TTL lists no property presents none (build/supplements/red.log)"
+	PROPERTIES_TEST_DATA=$(abspath build/supplements/data/omx-property-supplement.lv2) ./tests/clap_properties_test $(abspath build/supplements/lv2)
+install-supplements: check-supplements
+	install -d $(DESTDIR)$(LV2DIR)/omx-lv2-supplements.lv2
+	install -m 644 $(SUPPLEMENTS_BUNDLE)/manifest.ttl $(DESTDIR)$(LV2DIR)/omx-lv2-supplements.lv2/
 
 # each sabotage of §10.3 built on its own and seen red on the oracle's arm it breaks: the property set into the core
 # dropped (the level does not move); the host's registry answering false (no property, the set refused by name); and the

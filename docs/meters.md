@@ -51,7 +51,8 @@ has one owner:
   keeping with one compare per block and nothing else; the host adds no work to it.
 - **The reader recovers.** The host reads at the rate omx-dsp declares for it, `hostReadHz` in
   `data/primitives/meter.json`, taken from the installed omx-dsp definitions when the host is built (`src/meter_reader.h`,
-  `src/main.c` has no number of its own for it): 50 Hz, an idle interval of 20 ms. A gain reduction is stepped by
+  `src/main.c` has no number of its own for it): 50 Hz, every 20 ms, a deadline of the control loop that exists only
+while an output is monitored (`docs/control-loop.md`). A gain reduction is stepped by
   `omx_meter_gr_step` over the time elapsed since the last read, on the deepest value since then: a deeper one is taken
   at once, a shallower one waits out the hold and then lands. A level is sent as it was read.
 - **A plugin that holds nothing** gives what it publishes: the last block it processed. Its meter is `unheld`
@@ -68,8 +69,8 @@ has one owner:
 `monitor_output_off <instance> <symbol>` ends a monitor: the output is not read again and nothing is sent for it. An
 output not monitored stays so, and a symbol the instance does not have is refused as `monitor_output` refuses it. A
 monitor also ends with the connection that set it: the host keeps the connection of every command (the socket's
-cookie, so a later connection that takes the same descriptor number is another one), and an idle tick that finds a
-monitor's connection gone stops it before reading. With nothing monitored the plugin is read zero times
+cookie, so a later connection that takes the same descriptor number is another one), and the next read that finds a
+monitor's connection gone stops it before reading, and with it the read's deadline. With nothing monitored the plugin is read zero times
 (`effects_meter_reads` counts the values read, and stays where it was). A controller that reconnects monitors again;
 plugin-hostd replays its ledger of monitors on a new connection.
 

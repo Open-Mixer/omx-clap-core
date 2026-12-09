@@ -269,8 +269,9 @@ input) and the host hands its declared input silence, as Zynthian links no audio
 summed with what reaches it. At the head the chain's node is its client, with its note input, its outputs and its input
 ports, and it hears what is linked to those ports as it does in a client of its own (#310): an LSP sampler with nothing
 loaded passes its input, and a placement never changes what a plugin hears. Every instrument of
-the chain hears the chain's notes, its head's `midi_in`, as Zynthian feeds a chain's MIDI to each of its synths; an
-instrument also hears its own note verbs. A refusal names its reason on stderr: `chain <n>: effect_<m> (<i> in, <o>
+the chain hears the chain's notes, its head's `midi_in`, as Zynthian feeds a chain's MIDI to each of its synths; with
+`--ump-input=alsa` that is the packets the head read from its sequencer port, at the frames it read them, and a member
+leaves its own sequencer port unread while it is one (plugin-hostd#363); an instrument also hears its own note verbs. A refusal names its reason on stderr: `chain <n>: effect_<m> (<i> in, <o>
 out) has no main output`, or `is wider than effect_<h>'s walk (<w>)`, the same for an add `chain_expect` names.
 Anything else answers `resp -902` with the reason on
 stderr, or `resp -3` for an instance this host does not hold, and changes nothing: the members run one client each.

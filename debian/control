@@ -7,7 +7,7 @@ Section: sound
 Priority: optional
 Maintainer: Pau Aliagas <linuxnow@gmail.com>
 # clap-headers, by name: no floor, since no channel served the 1.2.10 one (Debian has no clap-headers)
-Build-Depends: debhelper-compat (= 13), clap-headers, liblilv-dev, lv2-dev, libjack-jackd2-dev | libjack-dev, libxcb1-dev, libssl-dev, libplugin-hostd-protocol-dev, plugin-hostd-protocol-contract, libomxdsp-dev, omx-rt-gate, libomx-contract-dev, libomx-domain-dev, plugin-db-dev, omx-panel-contract, pkgconf, python3
+Build-Depends: debhelper-compat (= 13), clap-headers, liblilv-dev, lv2-dev, libjack-jackd2-dev | libjack-dev, libxcb1-dev, libasound2-dev, libssl-dev, libplugin-hostd-protocol-dev, plugin-hostd-protocol-contract, libomxdsp-dev, omx-rt-gate, libomx-contract-dev, libomx-domain-dev, plugin-db-dev, omx-panel-contract, pkgconf, python3
 Standards-Version: 4.6.2
 Homepage: https://github.com/Open-Mixer/omx-clap-core
 Rules-Requires-Root: no

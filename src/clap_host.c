@@ -46,6 +46,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/epoll.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -57,6 +58,7 @@
 #include "param_contract.h"
 #include "resource_hints.h"
 #include "thread_pool.h"
+#include "control_wake.h"
 
 
 /*
@@ -418,6 +420,21 @@ static int on_audio_role(const struct omx_clap_instance *in)
     return pthread_equal(self, in->audio_thread) || named_by_role(in, self);
 }
 
+/* a flag the control thread's tick takes, raised from any thread, the audio thread included: the flag first, then the
+ * wake that runs the tick (docs/control-loop.md). Real-time safe: a store, and omx_clap_host_wake's class `wake` */
+static void tick_flag(_Atomic uint32_t *flag)
+{
+    atomic_store_explicit(flag, 1u, memory_order_relaxed);
+    omx_clap_host_wake();
+}
+
+/* the same for flags the tick takes as a set of bits */
+static void tick_flags(_Atomic uint32_t *flags, uint32_t bits)
+{
+    atomic_fetch_or_explicit(flags, bits, memory_order_relaxed);
+    omx_clap_host_wake();
+}
+
 /* A [main-thread] callback reached from anywhere but the control thread is a violation. */
 static int main_thread_call(const clap_host_t *host)
 {
@@ -455,6 +472,7 @@ static void log_to_ring(struct omx_clap_instance *in, const char *msg)
         in->log_ring[i] = '\0';
     }
     atomic_store_explicit(&in->log_pending, LOG_SLOT_PENDING, memory_order_release);
+    omx_clap_host_wake();
 }
 
 static void host_log(const clap_host_t *host, clap_log_severity severity, const char *msg)
@@ -483,13 +501,13 @@ static bool host_is_audio_thread(const clap_host_t *host)
 static void host_latency_changed(const clap_host_t *host)
 {
     if (main_thread_call(host))
-        atomic_store_explicit(&instance_of(host)->latency_changed, 1u, memory_order_relaxed);
+        tick_flag(&instance_of(host)->latency_changed);
 }
 
 static void host_params_rescan(const clap_host_t *host, clap_param_rescan_flags flags)
 {
     if (main_thread_call(host))
-        atomic_fetch_or_explicit(&instance_of(host)->params_rescan_flags, (uint32_t)flags, memory_order_relaxed);
+        tick_flags(&instance_of(host)->params_rescan_flags, (uint32_t)flags);
 }
 
 /* clear: the host keeps no automation and no modulation of its own past the block it queued it for, so what it drops
@@ -526,14 +544,14 @@ static void host_ports_rescan(const clap_host_t *host, uint32_t flags)
 {
     (void)flags;
     if (main_thread_call(host))
-        atomic_store_explicit(&instance_of(host)->ports_rescan_requested, 1u, memory_order_relaxed);
+        tick_flag(&instance_of(host)->ports_rescan_requested);
 }
 
 /* surround and ambisonic changed: the plugin's layout moved, which the host takes as the ports rescan it is */
 static void host_layout_changed(const clap_host_t *host)
 {
     if (main_thread_call(host))
-        atomic_store_explicit(&instance_of(host)->ports_rescan_requested, 1u, memory_order_relaxed);
+        tick_flag(&instance_of(host)->ports_rescan_requested);
 }
 
 /* the plugin's configuration list changed (clap.audio-ports-config's host half). The host holds no copy of the list:
@@ -546,7 +564,7 @@ static void host_configs_rescan(const clap_host_t *host)
     struct omx_clap_instance *in = instance_of(host);
 
     if (main_thread_call(host) && !in->active)
-        atomic_store_explicit(&in->ports_rescan_requested, 1u, memory_order_relaxed);
+        tick_flag(&in->ports_rescan_requested);
 }
 
 static void host_state_mark_dirty(const clap_host_t *host)
@@ -606,7 +624,7 @@ static bool host_track_info_get(const clap_host_t *host, clap_track_info_t *info
 static void host_remote_controls_changed(const clap_host_t *host)
 {
     if (main_thread_call(host))
-        atomic_store(&instance_of(host)->remote_controls_changed, 1u);
+        tick_flag(&instance_of(host)->remote_controls_changed);
 }
 
 /* the page a plugin would have shown: no surface follows it */
@@ -627,19 +645,19 @@ static uint32_t host_note_ports_supported_dialects(const clap_host_t *host)
 static void host_note_ports_rescan(const clap_host_t *host, uint32_t flags)
 {
     if (main_thread_call(host))
-        atomic_fetch_or_explicit(&instance_of(host)->note_ports_rescan_flags, flags, memory_order_relaxed);
+        tick_flags(&instance_of(host)->note_ports_rescan_flags, flags);
 }
 
 static void host_note_name_changed(const clap_host_t *host)
 {
     if (main_thread_call(host))
-        atomic_store_explicit(&instance_of(host)->note_names_changed, 1u, memory_order_relaxed);
+        tick_flag(&instance_of(host)->note_names_changed);
 }
 
 static void host_voice_info_changed(const clap_host_t *host)
 {
     if (main_thread_call(host))
-        atomic_store_explicit(&instance_of(host)->voice_info_changed, 1u, memory_order_relaxed);
+        tick_flag(&instance_of(host)->voice_info_changed);
 }
 
 /* the host reads one event space beside the core one, org.openmixer.properties (its file and text properties, §9 of
@@ -717,6 +735,7 @@ static bool host_register_fd(const clap_host_t *host, int fd, clap_posix_fd_flag
         return false;
     in->fds[i].fd = fd;
     in->fds[i].flags = flags;
+    control_wake_fd(EPOLL_CTL_ADD, fd, flags);
     return true;
 }
 
@@ -728,6 +747,7 @@ static bool host_modify_fd(const clap_host_t *host, int fd, clap_posix_fd_flags_
     if (!main_thread_call(host) || fd < 0 || (i = fd_slot(in, fd)) < 0)
         return false;
     in->fds[i].flags = flags;
+    control_wake_fd(EPOLL_CTL_MOD, fd, flags);
     return true;
 }
 
@@ -738,6 +758,7 @@ static bool host_unregister_fd(const clap_host_t *host, int fd)
 
     if (!main_thread_call(host) || fd < 0 || (i = fd_slot(in, fd)) < 0)
         return false;
+    control_wake_fd(EPOLL_CTL_DEL, fd, 0);
     in->fds[i].fd = -1;
     in->fds[i].flags = 0;
     return true;
@@ -766,7 +787,10 @@ static bool host_request_exec(const clap_host_t *host, uint32_t num_tasks)
             OMX_ABI_VCALL(OMX_ABI_GUARD_OF(in), "thread_pool.exec", in->thread_pool->exec, in->plugin, i);
 #endif
     if (late)
+    {
         atomic_fetch_add_explicit(&in->pool_late, 1u, memory_order_relaxed);
+        omx_clap_host_wake();   // an xrun-class event the tick says (the host's pool_late_note)
+    }
     in->in_exec = 0;
     return true;
 }
@@ -774,7 +798,7 @@ static bool host_request_exec(const clap_host_t *host, uint32_t num_tasks)
 /* tail: the tick reads it again */
 static void host_tail_changed(const clap_host_t *host)
 {
-    atomic_store_explicit(&instance_of(host)->tail_changed, 1u, memory_order_relaxed);
+    tick_flag(&instance_of(host)->tail_changed);
 }
 
 static const clap_host_timer_support_t g_host_timer_support = { host_register_timer, host_unregister_timer };
@@ -958,7 +982,7 @@ static const void *host_get_extension(const clap_host_t *host, const char *id)
 
 static void host_request_restart(const clap_host_t *host)
 {
-    atomic_store_explicit(&instance_of(host)->restart_requested, 1u, memory_order_relaxed);
+    tick_flag(&instance_of(host)->restart_requested);
 }
 
 /* a sleeping plugin is woken for its next block; one that is awake is processed anyway */
@@ -969,7 +993,7 @@ static void host_request_process(const clap_host_t *host)
 
 static void host_request_callback(const clap_host_t *host)
 {
-    atomic_store_explicit(&instance_of(host)->callback_requested, 1u, memory_order_relaxed);
+    tick_flag(&instance_of(host)->callback_requested);
 }
 
 
@@ -2157,6 +2181,8 @@ static bool param_out_push(const struct clap_output_events *list, const clap_eve
     slot->id = id;
     slot->value = value;
     atomic_store_explicit(&o->tail, tail + 1u, memory_order_release);
+    // every push wakes: one load while a wake waits, so the ring's reader never misses one it raced (control-loop.md)
+    omx_clap_host_wake();
     return true;
 }
 
@@ -3527,6 +3553,11 @@ void omx_clap_host_close(struct omx_clap_instance *in)
     // called again, so it is not destroyed and its binary stays loaded; the host's side of the instance is freed
     if (!trapped)
         omx_abi_g(OMX_ABI_GUARD_OF(in), "destroy", (const void *)in->plugin->destroy, OMX_ABI_A(in->plugin), 0, 0, 0, 0, 0);
+    // a descriptor the plugin left registered leaves the control loop's set with it
+    // a descriptor the plugin left registered leaves the control loop's set with it
+    for (uint32_t i = 0; i < OMX_CLAP_FDS; i++)
+        if (in->fds[i].fd >= 0)
+            control_wake_fd(EPOLL_CTL_DEL, in->fds[i].fd, 0);
     unoffered_forget(in);
     if (!trapped)
         binary_unref(in->bin);
@@ -4769,6 +4800,25 @@ static void timers_serve(struct omx_clap_instance *in)
         if (in->timer_support && in->timer_support->on_timer)
             OMX_ABI_VCALL(OMX_ABI_GUARD_OF(in), "timer_support.on_timer", in->timer_support->on_timer, in->plugin, t->id);
     }
+}
+
+int omx_clap_host_next_due_ms(const struct omx_clap_instance *in)
+{
+    uint64_t now = 0, first = UINT64_MAX;
+
+    if (!in)
+        return -1;
+    for (uint32_t i = 0; i < OMX_CLAP_TIMERS; i++)
+        if (in->timers[i].used && in->timers[i].due_ns < first)
+            first = in->timers[i].due_ns;
+    if (first == UINT64_MAX)
+        return -1;
+    now = now_ns();
+    if (first <= now)
+        return 0;
+    // rounded up: a wait that ends before the timer is due would only run a tick that finds nothing due
+    first = (first - now + 999999u) / 1000000u;
+    return first > INT32_MAX ? INT32_MAX : (int)first;
 }
 
 /* the registered descriptors, polled without waiting; each that is ready gets its on_fd with what it is ready for */

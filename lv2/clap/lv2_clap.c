@@ -290,22 +290,28 @@ static void patch_info(const struct lv2_patch *pp, clap_param_info_t *info)
     info->flags = CLAP_PARAM_IS_AUTOMATABLE;
     if (pp->props & (LV2_PROP_INTEGER | LV2_PROP_TOGGLED))
         info->flags |= CLAP_PARAM_IS_STEPPED;
+    if (pp->order.group)
+        snprintf(info->module, sizeof(info->module), "%s", pp->order.group);     // the page: the standard pages group by it
 }
 
 static bool params_get_info(const clap_plugin_t *plugin, uint32_t index, clap_param_info_t *info)
 {
     const struct shim *s = SHIM_OF(plugin);
     const struct lv2_control *c;
+    uint32_t at;
 
-    if (index >= s->lv2->n_controls)
+    if (index >= s->lv2->n_controls + s->lv2->n_patches)
+        return false;
+    at = s->lv2->param_list[index];     // the parameter listed at `index` (lv2_param_order.h)
+    if (at >= s->lv2->n_controls)
     {
-        if (index - s->lv2->n_controls >= s->lv2->n_patches)
-            return false;
-        patch_info(&s->lv2->patches[index - s->lv2->n_controls], info);
+        patch_info(&s->lv2->patches[at - s->lv2->n_controls], info);
         return true;
     }
-    c = &s->lv2->controls[index];
+    c = &s->lv2->controls[at];
     memset(info, 0, sizeof(*info));
+    if (c->order.group)
+        snprintf(info->module, sizeof(info->module), "%s", c->order.group);     // the page, as a patch parameter's
     info->id = c->port;
     snprintf(info->name, sizeof(info->name), "%s", c->name);
     info->min_value = c->min;
@@ -974,9 +980,9 @@ static void contract_make(struct shim *s)
         if (!params_get_info(&s->plugin, i, &info))
             break;
         e->param_id = info.id;
-        if (i < s->lv2->n_controls)
+        if (s->lv2->param_list[i] < s->lv2->n_controls)
         {
-            const struct lv2_control *c = &s->lv2->controls[i];
+            const struct lv2_control *c = &s->lv2->controls[s->lv2->param_list[i]];
 
             from = c->symbol;
             e->unit = unit_code(c->unit);
@@ -991,7 +997,7 @@ static void contract_make(struct shim *s)
         }
         else
         {
-            from = s->lv2->patches[i - s->lv2->n_controls].symbol;
+            from = s->lv2->patches[s->lv2->param_list[i] - s->lv2->n_controls].symbol;
             if (info.flags & CLAP_PARAM_IS_STEPPED)
             {
                 e->scale = 2;
@@ -2174,6 +2180,11 @@ static int32_t text_of_uri(const struct shim *s, const char *uri)
         if (strcmp(s->lv2->texts[j].uri, uri) == 0)
             return (int32_t)j;
     return -1;
+}
+
+void omx_clap_lv2_state_folder_set(const char *dir)
+{
+    lv2_core_state_folder_set(dir);
 }
 
 bool omx_clap_lv2_patch_param_id(const clap_plugin_t *plugin, const char *uri, clap_id *id)

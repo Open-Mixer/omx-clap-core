@@ -46,6 +46,9 @@ void window_close(struct omx_clap_instance *in);
 /* the idle tick: the X events, the plugin's requests (resize, show, hide, closed), and an embedded window's plugin given
  * its output's scale again when a display said it changed (set_scale, #229) */
 void window_idle(void);
+/* 1 while a display connection is open (an X or a Wayland window shown or kept): the control loop's tick then runs at
+ * the host read rate to serve its events, which carry no wake of their own; 0 otherwise */
+int window_open(void);
 /* every window closed and the X connection with them */
 void window_finish(void);
 

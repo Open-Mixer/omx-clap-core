@@ -1397,6 +1397,280 @@ static void t_mpe(void) {
         NS.notes[1].header.type == CLAP_EVENT_MIDI && NS.notes[1].midi.data[0] == 0xe1, "MIDI_MPE: note on and bend reach the plugin raw");
 }
 
+/* ---- 9b'. THE MIDI 1.0 DOWNGRADE OF AN MPE ZONE (engine instrument hosting §5.4, D14) ---- */
+/* a MIDI-dialect input that does not declare MIDI_MPE hears a zone on ONE channel, the zone's master: each member's notes,
+ * bend, pressure and controllers move there; a port that also declares MIDI_MPE, and one with no zone, get every message raw */
+static int midi_is(uint32_t i, uint8_t b0, uint8_t b1, uint8_t b2) {
+  return i < NS.n_notes && NS.notes[i].header.type == CLAP_EVENT_MIDI && NS.notes[i].midi.data[0] == b0 &&
+         NS.notes[i].midi.data[1] == b1 && NS.notes[i].midi.data[2] == b2;
+}
+static void t_mpe_midi_downgrade(void) {
+  static const uint8_t MCM_LOWER[][3] = {{0xb0, 101, 0}, {0xb0, 100, 6}, {0xb0, 6, 15}};
+  static const uint8_t ON2[] = {0x91, 60, 100}, ON3[] = {0x92, 64, 90}, BEND2[] = {0xe1, 0x7f, 0x7f}, PRESS3[] = {0xd2, 64};
+  static const uint8_t OFF2[] = {0x81, 60, 0}, MASTER_CC[] = {0xb0, 64, 127}, MCM_UPPER[][3] = {{0xbf, 101, 0}, {0xbf, 100, 6}, {0xbf, 6, 3}};
+  static const uint8_t ON14[] = {0x9d, 70, 80}, ON12[] = {0x9b, 71, 80};
+  uint32_t i;
+
+  /* the lower zone of 15 from the configuration message: channels 2 and 3 reach the plugin on channel 1 */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_CLAP);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  for (i = 0; i < 3; i++) ni_in(0, MCM_LOWER[i], 3);
+  CHECK(MZ.zone[0].members == 15 && NS.n_notes == 3 && midi_is(2, 0xb0, 6, 15),
+        "MIDI downgrade: the configuration message sets the lower zone and still reaches the plugin raw (%u members, %u events)",
+        MZ.zone[0].members, NS.n_notes);
+  ni_block();
+  ni_in(0, ON2, 3);
+  ni_in(1, ON3, 3);
+  ni_in(2, BEND2, 3);
+  ni_in(3, PRESS3, 2);
+  ni_in(4, OFF2, 3);
+  ni_in(5, MASTER_CC, 3);
+  CHECK(NS.n_notes == 6 && midi_is(0, 0x90, 60, 100) && midi_is(1, 0x90, 64, 90) && midi_is(2, 0xe0, 0x7f, 0x7f) &&
+        midi_is(3, 0xd0, 64, 0) && midi_is(4, 0x80, 60, 0) && midi_is(5, 0xb0, 64, 127),
+        "MIDI downgrade: members 2 and 3's note on, bend, pressure and note off on channel 1, the master's own as it is");
+  CHECK(NS.notes[3].midi.data[0] == 0xd0 && NS.notes[0].header.time == 0 && NS.notes[4].header.time == 4,
+        "MIDI downgrade: a two-byte message keeps its length, every message its frame");
+
+  /* the lower zone yields channels 13 to 16 to an upper zone of 3 (members 15, 14, 13): channel 12 is still the lower's */
+  ni_block();
+  for (i = 0; i < 3; i++) ni_in(0, MCM_UPPER[i], 3);
+  ni_block();
+  ni_in(0, ON12, 3);
+  CHECK(MZ.zone[0].members == 11 && midi_is(0, 0x90, 71, 80), "MIDI downgrade: beside an upper zone of 3, channel 12 is the lower zone's last member (%u)",
+        MZ.zone[0].members);
+
+  /* an upper zone of 3 alone: channel 14 merges onto 16, channel 12 is outside it and passes */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  for (i = 0; i < 3; i++) ni_in(0, MCM_UPPER[i], 3);
+  ni_block();
+  ni_in(0, ON14, 3);
+  ni_in(1, ON12, 3);
+  CHECK(MZ.zone[1].members == 3 && midi_is(0, 0x9f, 70, 80) && midi_is(1, 0x9b, 71, 80),
+        "MIDI downgrade: an upper zone's member merges onto channel 16, a channel outside it passes (%02x %02x)",
+        NS.notes[0].midi.data[0], NS.notes[1].midi.data[0]);
+
+  /* a zone the control thread asks for is merged from the next message, as a CLAP input reads it */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  omx_clap_mpe_zones_want(&MZ, OMX_CLAP_MPE_LOWER, 15);
+  ni_in(0, ON3, 3);
+  CHECK(midi_is(0, 0x90, 64, 90), "MIDI downgrade: a zone asked for by the host merges the member's note onto channel 1");
+
+  /* no zone: every channel raw */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  ni_in(0, ON2, 3);
+  CHECK(midi_is(0, 0x91, 60, 100), "MIDI downgrade: with no zone, channel 2 stays channel 2");
+
+  /* a MIDI port that also declares MIDI_MPE reads the zone itself: raw */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI, CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_MIDI_MPE);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  for (i = 0; i < 3; i++) ni_in(0, MCM_LOWER[i], 3);
+  ni_block();
+  ni_in(0, ON2, 3);
+  ni_in(1, BEND2, 3);
+  CHECK(midi_is(0, 0x91, 60, 100) && midi_is(1, 0xe1, 0x7f, 0x7f), "MIDI with MIDI_MPE declared: the zone reaches the plugin raw, unmerged");
+
+  /* the MIDI_MPE dialect itself: raw */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI_MPE, CLAP_NOTE_DIALECT_MIDI_MPE);
+  memset(&NI, 0, sizeof NI);
+  memset(&MZ, 0, sizeof MZ);
+  omx_clap_note_ids_bind(&NI, &NS, 1000);
+  for (i = 0; i < 3; i++) ni_in(0, MCM_LOWER[i], 3);
+  ni_block();
+  ni_in(0, ON2, 3);
+  CHECK(midi_is(0, 0x91, 60, 100), "MIDI_MPE: a member's note on reaches the plugin on its own channel");
+}
+/* ---- 9d. MIDI 2.0 UMP INTO THE SAME LAYER (plugin-hostd#363) ----
+ * Closed form, no audio server: each UMP through omx_clap_ump_in_ids and the event the plugin would be handed read back
+ * from the block's notes, value for value. */
+static void u_in(uint32_t time, uint32_t w0, uint32_t w1) {
+  const uint32_t w[2] = {w0, w1};
+  omx_clap_ump_in_ids(&NS, &NI, &MZ, time, w, omx_clap_ump_words(w0));
+}
+static int u_midi(uint32_t i, uint8_t b0, uint8_t b1, uint8_t b2) {
+  return i < NS.n_notes && NS.notes[i].header.type == CLAP_EVENT_MIDI && NS.notes[i].midi.data[0] == b0 &&
+         NS.notes[i].midi.data[1] == b1 && NS.notes[i].midi.data[2] == b2;
+}
+/* a MIDI 2.0 channel voice message, group 0: status, channel, index (key), the low byte (attribute type or controller) */
+#define UMP4(st, ch, idx, lo) (0x40000000u | (uint32_t)(st) << 20 | (uint32_t)(ch) << 16 | (uint32_t)(idx) << 8 | (uint32_t)(lo))
+
+static void t_ump(void) {
+  int32_t a, b;
+  uint32_t i, um;
+  const int allocs = rt_allocs;
+
+  CHECK(omx_clap_ump_words(0x20000000u) == 1 && omx_clap_ump_words(0x40000000u) == 2 && omx_clap_ump_words(0x30000000u) == 2 &&
+            omx_clap_ump_words(0x50000000u) == 4 && omx_clap_ump_words(0xb0000000u) == 3 && omx_clap_ump_words(0xf0000000u) == 4,
+        "UMP sizes by message type: 2 one word, 3 and 4 two, 11 three, 5 and 15 four");
+
+  /* CLAP dialect, note ids: 16-bit velocity whole, per-note expressions on the right id at their frames */
+  ni_up(1000);
+  in_rt = 1;
+  u_in(3, UMP4(0x9, 0, 60, 0), 0xabcdu << 16);
+  u_in(5, UMP4(0x9, 0, 62, 0), 0x0001u << 16);
+  in_rt = 0;
+  a = NS.notes[0].note.note_id, b = NS.notes[1].note.note_id;
+  CHECK(NS.n_notes == 2 && NS.notes[0].header.type == CLAP_EVENT_NOTE_ON && a >= 0 && b >= 0 && a != b,
+        "two MIDI 2.0 note ons are two CLAP note ons with two ids (%d, %d)", a, b);
+  CHECK(NS.notes[0].note.velocity == 0xabcd / 65535.0 && NS.notes[0].note.velocity != (double)(0xabcd >> 9) / 127.0 &&
+            NS.notes[0].header.time == 3,
+        "16-bit velocity 0xabcd arrives uncut, %.9f, not the 7-bit %.9f, at frame 3", NS.notes[0].note.velocity, (double)(0xabcd >> 9) / 127.0);
+  CHECK(NS.notes[1].note.velocity == 1.0 / 65535.0 && NS.notes[1].note.key == 62,
+        "velocity 1 of 65535 is a note on of that velocity, not a note off (%.9g)", NS.notes[1].note.velocity);
+  ni_block();
+  in_rt = 1;
+  u_in(7, UMP4(0x6, 0, 62, 0), 0xc0000000u);                    // per-note pitch bend: +half scale
+  u_in(8, UMP4(0x6, 0, 60, 0), 0x80000001u);                    // one LSB above the centre
+  u_in(9, UMP4(0xa, 0, 60, 0), 0x12345678u);                    // poly pressure
+  u_in(10, UMP4(0x0, 0, 62, 74), 0xffffffffu);                  // registered per-note #74 brightness
+  u_in(11, UMP4(0x0, 0, 62, 7), 0x80000000u);                   // #7 volume, the centre
+  u_in(12, UMP4(0x0, 0, 60, 10), 0u);                           // #10 pan, hard left
+  u_in(13, UMP4(0x0, 0, 60, 1), 0x40000000u);                   // #1 modulation
+  u_in(14, UMP4(0x0, 0, 60, 11), 0x20000000u);                  // #11 expression
+  in_rt = 0;
+  CHECK(ni_expr(0, CLAP_NOTE_EXPRESSION_TUNING, b, 0, 62, 24.0) && NS.notes[0].header.time == 7,
+        "per-note pitch bend reaches note id %d (key 62) at frame 7 as TUNING +24 of 48 semitones (%g)", b, NS.notes[0].expr.value);
+  CHECK(ni_expr(1, CLAP_NOTE_EXPRESSION_TUNING, a, 0, 60, 48.0 / 2147483648.0) && NS.notes[1].header.time == 8,
+        "one 32-bit LSB of per-note bend on id %d is %.3g semitones, not cut to 0", a, NS.notes[1].expr.value);
+  CHECK(ni_expr(2, CLAP_NOTE_EXPRESSION_PRESSURE, a, 0, 60, 0x12345678u / 4294967295.0),
+        "poly pressure 0x12345678 is PRESSURE of id %d at 32 bits (%.12f)", a, NS.notes[2].expr.value);
+  CHECK(ni_expr(3, CLAP_NOTE_EXPRESSION_BRIGHTNESS, b, 0, 62, 1.0) && ni_expr(4, CLAP_NOTE_EXPRESSION_VOLUME, b, 0, 62, 1.0) &&
+            ni_expr(5, CLAP_NOTE_EXPRESSION_PAN, a, 0, 60, 0.0) &&
+            ni_expr(6, CLAP_NOTE_EXPRESSION_VIBRATO, a, 0, 60, 0x40000000u / 4294967295.0) &&
+            ni_expr(7, CLAP_NOTE_EXPRESSION_EXPRESSION, a, 0, 60, 0x20000000u / 4294967295.0),
+        "per-note #74, #7 (centre = unity), #10, #1 and #11 are BRIGHTNESS, VOLUME, PAN, VIBRATO and EXPRESSION of their ids");
+  CHECK(NS.n_notes == 8 && atomic_load(&NS.notes_unmappable) == 0, "nothing of it counted unmappable (%u)", atomic_load(&NS.notes_unmappable));
+  /* what CLAP has no expression for on a CLAP-only port is counted, never silently dropped */
+  ni_block();
+  u_in(0, UMP4(0x0, 0, 60, 3), 0x78000000u);                    // #3 pitch 7.25
+  u_in(0, UMP4(0x1, 0, 60, 9), 1u);                             // assignable per-note
+  u_in(0, UMP4(0xf, 0, 60, 1), 0u);                             // per-note management
+  u_in(0, UMP4(0xb, 0, 7, 0), 0x12345678u);                     // channel volume: no CLAP expression
+  CHECK(NS.n_notes == 0 && atomic_load(&NS.notes_unmappable) == 4, "CLAP-only: #3, an assignable per-note controller, per-note management, CC 7 counted (%u)",
+        atomic_load(&NS.notes_unmappable));
+  /* channel pitch bend and pressure at 32 bits, channel-wide outside a zone */
+  ni_block();
+  u_in(1, UMP4(0xe, 4, 0, 0), 0x80000001u);
+  u_in(2, UMP4(0xd, 4, 0, 0), 0x00000001u);
+  CHECK(ni_expr(0, CLAP_NOTE_EXPRESSION_TUNING, -1, 4, -1, 2.0 / 2147483648.0) && ni_expr(1, CLAP_NOTE_EXPRESSION_PRESSURE, -1, 4, -1, 1.0 / 4294967295.0),
+        "a 32-bit channel bend and pressure one LSB from rest are not cut to rest (%.3g, %.3g)", NS.notes[0].expr.value, NS.notes[1].expr.value);
+  /* note off: 16-bit release velocity, the note on's id */
+  ni_block();
+  u_in(20, UMP4(0x8, 0, 60, 0), 0x8000u << 16);
+  CHECK(NS.n_notes == 1 && NS.notes[0].header.type == CLAP_EVENT_NOTE_OFF && NS.notes[0].note.note_id == a &&
+            NS.notes[0].note.velocity == 0x8000 / 65535.0,
+        "a MIDI 2.0 note off carries id %d and its 16-bit velocity", a);
+  /* an attribute: the note plays, the attribute is counted */
+  ni_block();
+  um = atomic_load(&NS.notes_unmappable);
+  u_in(0, UMP4(0x9, 1, 61, 3), 0xffff0000u | (61u << 9));
+  CHECK(NS.n_notes == 1 && NS.notes[0].header.type == CLAP_EVENT_NOTE_ON && atomic_load(&NS.notes_unmappable) == um + 1,
+        "a note on with a pitch 7.9 attribute plays; the attribute is counted");
+
+  /* MPE read from MIDI 2.0: the configuration message as a registered controller, a member's 32-bit bend per note */
+  ni_up(1000);
+  u_in(0, UMP4(0x2, 0, 0, 6), 15u << 25);
+  CHECK(MZ.zone[0].members == 15, "RPN 6 as a MIDI 2.0 registered controller on channel 1 sets the lower zone (%u)", MZ.zone[0].members);
+  ni_block();
+  u_in(0, UMP4(0x9, 1, 60, 0), 0xffff0000u);
+  a = NS.notes[0].note.note_id;
+  u_in(4, UMP4(0xe, 1, 0, 0), 0xffffffffu);
+  u_in(5, UMP4(0xb, 1, 74, 0), 0x00000001u);
+  CHECK(ni_expr(1, CLAP_NOTE_EXPRESSION_TUNING, a, 1, 60, (4294967295.0 - 2147483648.0) / 2147483648.0 * 48.0) &&
+            ni_expr(2, CLAP_NOTE_EXPRESSION_BRIGHTNESS, a, 1, 60, 1.0 / 4294967295.0),
+        "a member's 32-bit bend and CC74 are TUNING and BRIGHTNESS of its note id %d, uncut (%.12f)", a, NS.notes[1].expr.value);
+
+  /* a 32-bit controller kept whole for a CLAP port that also declares MIDI 2.0 */
+  ns_up(1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI2);
+  {
+    const uint32_t w[2] = {UMP4(0xb, 2, 7, 0), 0x12345678u};
+    omx_clap_ump_in(&NS, 6, w, 2);
+  }
+  CHECK(m2_is(0, UMP4(0xb, 2, 7, 0), 0x12345678u) && NS.notes[0].header.time == 6,
+        "CLAP+MIDI2: controller 7 = 0x12345678 reaches the plugin as MIDI 2.0, all 32 bits");
+
+  /* MIDI2 dialect: the UMP unchanged, a note's attribute and a per-note bend included */
+  ns_up(1, CLAP_NOTE_DIALECT_MIDI2, CLAP_NOTE_DIALECT_MIDI2);
+  {
+    const uint32_t on[2] = {UMP4(0x9, 3, 64, 3), 0xabcd8000u}, pb[2] = {UMP4(0x6, 3, 64, 0), 0x80000001u};
+    omx_clap_ump_in(&NS, 0, on, 2);
+    omx_clap_ump_in(&NS, 1, pb, 2);
+  }
+  CHECK(m2_is(0, UMP4(0x9, 3, 64, 3), 0xabcd8000u) && m2_is(1, UMP4(0x6, 3, 64, 0), 0x80000001u),
+        "MIDI2: a note on with its attribute and a per-note bend pass word for word");
+
+  /* MIDI and MIDI_MPE dialects: the standard downgrade, and what has no MIDI 1.0 form counted */
+  for (i = 0; i < 2; i++) {
+    const uint32_t d = i ? CLAP_NOTE_DIALECT_MIDI_MPE : CLAP_NOTE_DIALECT_MIDI;
+    const uint32_t m[][2] = {
+      {UMP4(0x9, 0, 60, 0), 0xffff0000u}, {UMP4(0x9, 0, 61, 0), 0x01000000u}, {UMP4(0x8, 0, 60, 0), 0x80000000u},
+      {UMP4(0xe, 5, 0, 0), 0xffffffffu}, {UMP4(0xe, 5, 0, 0), 0x80000000u}, {UMP4(0xb, 2, 7, 0), 0x12345678u},
+      {UMP4(0xd, 2, 0, 0), 0xfe000000u}, {UMP4(0xa, 2, 60, 0), 0x02000000u},
+      {UMP4(0xc, 1, 0, 1), 0x05002a11u},                        // program 5, bank 42 / 17
+      {UMP4(0x2, 0, 0, 0), 0x18000000u | (50u << 18)},           // RPN 0 = 12 semitones 50 cents
+      {UMP4(0x6, 0, 60, 0), 0xc0000000u},                        // per-note pitch bend: no MIDI 1.0 form
+    };
+    ns_up(1, d, d);
+    in_rt = 1;
+    for (uint32_t k = 0; k < sizeof m / sizeof m[0]; k++) omx_clap_ump_in(&NS, k, m[k], 2);
+    in_rt = 0;
+    CHECK(u_midi(0, 0x90, 60, 127) && u_midi(1, 0x90, 61, 1) && u_midi(2, 0x80, 60, 64) && u_midi(3, 0xe5, 0x7f, 0x7f) &&
+              u_midi(4, 0xe5, 0x00, 0x40) && u_midi(5, 0xb2, 7, 0x12345678u >> 25) && u_midi(6, 0xd2, 127, 0) && u_midi(7, 0xa2, 60, 1),
+          "%s: velocity, bend, controller and pressures downgraded (16->7, 32->14, 32->7; a velocity that reads 0 sent as 1)",
+          i ? "MIDI_MPE" : "MIDI");
+    CHECK(u_midi(8, 0xb1, 0, 42) && u_midi(9, 0xb1, 32, 17) && u_midi(10, 0xc1, 5, 0) &&
+              u_midi(11, 0xb0, 101, 0) && u_midi(12, 0xb0, 100, 0) && u_midi(13, 0xb0, 6, 12) && u_midi(14, 0xb0, 38, 50),
+          "%s: a program change with its bank is bank select then program; RPN 0 is 101, 100, 6 and 38", i ? "MIDI_MPE" : "MIDI");
+    CHECK(NS.n_notes == 15 && atomic_load(&NS.notes_unmappable) == 1, "%s: the per-note bend has no MIDI 1.0 form and is counted (%u notes, %u)",
+          i ? "MIDI_MPE" : "MIDI", NS.n_notes, atomic_load(&NS.notes_unmappable));
+  }
+
+  /* message type 2 reads exactly as the same MIDI 1.0 bytes do, ids, zones and dialect rules included */
+  {
+    static const uint8_t ON[] = {0x93, 60, 100}, BEND[] = {0xe3, 0x11, 0x22}, CC[] = {0xb3, 74, 99};
+    union omx_clap_note bytes[3];
+    ni_up(1000);
+    ni_in(2, ON, 3), ni_in(3, BEND, 3), ni_in(4, CC, 3);
+    memcpy(bytes, NS.notes, sizeof bytes);
+    const uint32_t n_bytes = NS.n_notes, um_bytes = atomic_load(&NS.notes_unmappable);
+    ni_up(1000);
+    u_in(2, 0x20933c64u, 0), u_in(3, 0x20e31122u, 0), u_in(4, 0x20b34a63u, 0);
+    CHECK(NS.n_notes == n_bytes && atomic_load(&NS.notes_unmappable) == um_bytes && memcmp(bytes, NS.notes, sizeof bytes) == 0,
+          "message type 2: note on, bend and CC 74 make byte for byte the events their MIDI 1.0 bytes make (%u events)", n_bytes);
+  }
+
+  /* the release reserve of a MIDI 2.0 message is its MIDI 1.0 form's */
+  {
+    const uint32_t off[2] = {UMP4(0x8, 0, 1, 0), 0}, sus_up[2] = {UMP4(0xb, 0, 64, 0), 0x7fffffffu}, sus_dn[2] = {UMP4(0xb, 0, 64, 0), 0x80000000u};
+    const uint32_t local[2] = {UMP4(0xb, 0, 122, 0), 0}, ano[2] = {UMP4(0xb, 0, 123, 0), 0}, on[2] = {UMP4(0x9, 0, 1, 0), 0};
+    CHECK(omx_clap_midi2_is_release(off) && omx_clap_midi2_is_release(sus_up) && !omx_clap_midi2_is_release(sus_dn) &&
+              !omx_clap_midi2_is_release(local) && omx_clap_midi2_is_release(ano) && !omx_clap_midi2_is_release(on),
+          "MIDI 2.0 releases: note off, a pedal below the centre, all notes off; not local control, a pedal down, a note on");
+  }
+  /* utility and system messages are not ours; sysex is counted */
+  ns_up(1, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP);
+  {
+    const uint32_t jr[1] = {0x00200010u}, clock[1] = {0x10f80000u}, sx[2] = {0x30020102u, 0};
+    omx_clap_ump_in(&NS, 0, jr, 1), omx_clap_ump_in(&NS, 0, clock, 1), omx_clap_ump_in(&NS, 0, sx, 2);
+  }
+  CHECK(NS.n_notes == 0 && atomic_load(&NS.notes_unmappable) == 1, "a JR timestamp and a clock are dropped, a sysex7 packet counted (%u)",
+        atomic_load(&NS.notes_unmappable));
+  CHECK(rt_allocs == allocs, "the UMP input allocated nothing (%d)", rt_allocs - allocs);
+}
+#undef UMP4
+
 /* ---- 9c. TWO MPE ZONES HELD TOGETHER (#139) ---- */
 /* the MPE configuration message: RPN 6 on the zone's master channel (0 lower, 15 upper) with `members` */
 static void ni_mcm(uint8_t master, uint8_t members) {
@@ -2215,6 +2489,8 @@ int main(void) {
     t_midi2();
     t_note_ids();
     t_mpe();
+    t_mpe_midi_downgrade();
+    t_ump();
     t_mpe_two_zones();
     t_note_priority();
     t_stale_events();

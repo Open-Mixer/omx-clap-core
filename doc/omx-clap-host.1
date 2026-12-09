@@ -234,7 +234,12 @@ between
 and
 .BI "param_gesture " "N param " end
 when its user holds the control, in the plugin's order, the last value of
-each parameter per idle tick.
+each parameter the tick finds: the push from the audio thread wakes the
+control thread for it at once.
+The control thread is woken by work, never by a clock: a command, a wake a
+plugin or JACK makes, or a deadline that exists only while its work does (a
+plugin timer, a monitored output at the host read rate, a held xruns line);
+with none it sleeps.
 .BI "show_external_ui " N
 puts the plugin's own window on the display, over clap.gui, trying in order:
 Wayland floating, on the compositor
@@ -244,7 +249,9 @@ on the X display
 .B DISPLAY
 names, set into a window of the host's titled with the plugin's name; X11
 floating. The first the plugin offers whose display answers is taken. Its
-timers and descriptors run on the host's idle tick.
+timers and descriptors run on the host's control thread: a descriptor wakes
+it when ready, a timer when due, and the open window's display at the host
+read rate while it is open.
 .BI "hide_external_ui " N
 takes it off the display and keeps it;
 .B remove
@@ -491,6 +498,21 @@ core keeps every plugin of the host silent for 100 ms or more before its
 supervisor can start it again. Set this to
 .B 1
 to keep the core dumps, for a crash to debug.
+.TP
+.B OMX_CLAP_NOTE_TRACE
+A file the host appends the note trace to: every event a plugin with a note
+input is handed (a note, a note expression, a MIDI or MIDI 2.0 message), one
+line each, written by the control thread's tick from a ring the audio thread
+fills, never waiting:
+.IR "<instance> <frame> on|off|choke id <id> ch <channel> key <key> vel <v>" ,
+.IR "<instance> <frame> expr <name> id <id> ch <channel> key <key> value <v>" ,
+.IR "<instance> <frame> midi <b0> <b1> <b2>" ,
+.IR "<instance> <frame> midi2 <w0> <w1> <w2> <w3>" ;
+the frame counts the cycles the plugin ran in, the channel is CLAP's (0 to
+15), and a full ring is said as
+.IR "<instance> dropped <n>" .
+Unset, there is no ring and no copy. For proofs and debugging (which note id
+an MPE bend reached), not for a live show.
 .SH SEE ALSO
 .BR mod\-host (1),
 .BR jackd (1),

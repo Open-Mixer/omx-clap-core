@@ -4,6 +4,14 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- An LV2 plugin's numeric patch parameters carry their pg:group as the CLAP parameter's module and are listed in
+  Zynthian's generic order (#326): display priority plus a million times the group's, highest first, ties in URI
+  order. The ids stay the URIs' order. No plugin is known by name: a plugin whose TTL lacks an order is given one by a
+  data bundle beside it (a manifest naming the plugin, no plugin of its own). Pianoteq 9's order, Zynthian's
+  pt_ctrl_map, is such a bundle, zynthian-pianoteq-layout.lv2 in zynthian-sys; the tests carry a copy and a
+  Pianoteq-shaped plugin (Volume, Condition, Dynamics, Post Effect Gain first on Main). Checked on Pianoteq 9's trial
+  with the bundle: 215 parameters, the same four first, Condition set and read back, the sound moving 2.91 dB
+  (`OMX_TEST_PIANOTEQ_LV2`, `lv2_clap_test`).
 - The LSP samplers take their sample files through `patch_set` (plugin-hostd#417): omx-clap-host now installs
   `omx-lv2-supplements.lv2`, a data bundle on the LV2 path that lists the sample files of LSP Sampler x1 and
   Multi-Sampler as their `patch:writable` `atom:Path` parameters, which lsp-plugins' TTL omits (its generator lists a

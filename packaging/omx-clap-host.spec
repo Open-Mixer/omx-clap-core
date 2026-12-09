@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 Name: omx-clap-host
-Version:        0.38.2
+Version:        0.39.0
 Release: 1%{?dist}
 License: GPL-3.0-or-later
 Summary: Use CLAP and LV2 plugins on a JACK or PipeWire rig, driven like mod-host
@@ -321,6 +321,10 @@ the English source sentence.
 # END langpacks
 
 %changelog
+* Wed Dec 09 2026 Pau Aliagas <linuxnow@gmail.com> - 0.39.0-1
+- Wave devel-wave-2026-12-07-n36, one train: Open-Mixer/omx-clap-core #315
+  #316 #323 #325 #327 #333
+
 * Thu Dec 03 2026 Pau Aliagas <linuxnow@gmail.com> - 0.38.2-1
 - The LV2 worker thread sleeps until a request is scheduled, no 1 ms poll
   (plugin-hostd#377).

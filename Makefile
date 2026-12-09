@@ -291,6 +291,8 @@ BINDIR = $(PREFIX)/bin
 LIBDIR = $(PREFIX)/lib
 INCLUDEDIR = $(PREFIX)/include
 DATADIR = $(PREFIX)/share
+# the LV2 path directory the supplement bundle goes to: data only, so the arch-independent one every default path holds
+LV2DIR = $(PREFIX)/lib/lv2
 MANDIR = $(DATADIR)/man/man1
 LIBEXECDIR = $(PREFIX)/libexec
 UDEVDIR = $(PREFIX)/lib/udev/rules.d
@@ -508,7 +510,7 @@ catalog-gate:
 	node tests/domain-data.mjs contract.d/hosting/hosting.json build/catalog-gate/data/hosting-domain.json
 	$(OMX_CONTRACT) translate --check --owner build/catalog-gate
 
-install: install-lib install-rt-gate-graphs install-lv2 install-tests install-fixtures install_man install-contract
+install: install-lib install-rt-gate-graphs install-lv2 install-supplements install-tests install-fixtures install_man install-contract
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(UDEVDIR)
 	install -m 755 $(PROG) $(SCAN_PROG) $(DESTDIR)$(BINDIR)
 	install -d $(DESTDIR)$(DATADIR)/omx-clap-host
@@ -575,7 +577,7 @@ docs-site: docs
 	cp docs/*.md $(DOCS_OUT)/docs/
 
 clean:
-	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_fault_trap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/instance_footprint_test tests/instance_footprint_sabotage tests/instance_footprint_sabotage.log tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan tests/jack_ump_probe tests/ump_seq_send tests/ump_input_test tests/fake_event_log.clap
+	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_param_order_test lv2/tests/lv2_fault_trap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/instance_footprint_test tests/instance_footprint_sabotage tests/instance_footprint_sabotage.log tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_mpe_probe tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan tests/jack_ump_probe tests/ump_seq_send tests/ump_input_test tests/fake_event_log.clap
 
 -include $(wildcard src/*.d lv2/*/*.d)
 
@@ -618,6 +620,7 @@ TEST_PLAIN = test-ci-runs-test-list \
     test-thread-pool \
     test-properties \
     test-properties-sabotage \
+    test-supplements \
     test-state-busy \
     test-rt-gate-control \
     test-rt-gate \
@@ -863,6 +866,31 @@ tests/clap_properties_test: tests/clap_properties_test.c $(CORE_SRC) $(CORE_HEAD
 test-properties: tests/clap_properties_test build/lv2/omx-property-fixture.lv2/omx-property-fixture.so
 	./tests/clap_properties_test $(abspath build/lv2)
 
+# the supplement bundle (lv2/supplements, plugin-hostd#417): what a plugin takes but its TTL does not list, read beside it.
+# check-supplements: the committed bundle is what its declaration renders. test-supplements: a copy of the property
+# fixture whose TTL lists no property (an LSP sampler's shape) fails clap_properties_test alone (the defect, red), and
+# passes it with the fixture's declared supplement, rendered by the same tool, loaded as its data bundle (green)
+SUPPLEMENTS_BUNDLE = lv2/supplements/omx-lv2-supplements.lv2
+.PHONY: check-supplements test-supplements install-supplements
+check-supplements:
+	python3 tools/lv2-supplements.py --check lv2/supplements/supplements.json $(SUPPLEMENTS_BUNDLE)
+	@grep -q binary $(SUPPLEMENTS_BUNDLE)/manifest.ttl && { echo "FAIL supplements: the manifest says 'binary': omx-clap-host would take it for a plugin's bundle" >&2; exit 1; } || true
+test-supplements: check-supplements tests/clap_properties_test build/lv2/omx-property-fixture.lv2/omx-property-fixture.so
+	rm -rf build/supplements && mkdir -p build/supplements/lv2/omx-property-fixture.lv2 build/supplements/data
+	cp build/lv2/omx-property-fixture.lv2/omx-property-fixture.so build/lv2/omx-property-fixture.lv2/manifest.ttl build/supplements/lv2/omx-property-fixture.lv2/
+	sed -e '/patch:writable/d' -e '/patch:readable/d' build/lv2/omx-property-fixture.lv2/omx-property-fixture.ttl > build/supplements/lv2/omx-property-fixture.lv2/omx-property-fixture.ttl
+	! grep -Eq 'patch:(writable|readable)' build/supplements/lv2/omx-property-fixture.lv2/omx-property-fixture.ttl
+	python3 tools/lv2-supplements.py tests/lv2_supplements_fixture.json build/supplements/data
+	@if ./tests/clap_properties_test $(abspath build/supplements/lv2) > build/supplements/red.log 2>&1; then \
+	    echo "FAIL supplements: the fixture with no property listed passed alone: it does not show the defect" >&2; exit 1; fi
+	@grep -q "FAIL the plugin presents its two properties (0)" build/supplements/red.log \
+	    || { echo "FAIL supplements: the red run failed for another reason, see build/supplements/red.log" >&2; exit 1; }
+	@echo "ok   red: the fixture whose TTL lists no property presents none (build/supplements/red.log)"
+	PROPERTIES_TEST_DATA=$(abspath build/supplements/data/omx-property-supplement.lv2) ./tests/clap_properties_test $(abspath build/supplements/lv2)
+install-supplements: check-supplements
+	install -d $(DESTDIR)$(LV2DIR)/omx-lv2-supplements.lv2
+	install -m 644 $(SUPPLEMENTS_BUNDLE)/manifest.ttl $(DESTDIR)$(LV2DIR)/omx-lv2-supplements.lv2/
+
 # each sabotage of §10.3 built on its own and seen red on the oracle's arm it breaks: the property set into the core
 # dropped (the level does not move); the host's registry answering false (no property, the set refused by name); and the
 # path stored without state:mapPath, the fixture's save not using it (the path is lost across a save, the fresh instance
@@ -893,6 +921,21 @@ test-properties-sabotage: tests/clap_properties_test.c tests/clap_properties_tes
 	$(CC) $(LV2_FIXTURE_CFLAGS) -o build/props-sab-mappath/lv2/omx-property-fixture.lv2/omx-property-fixture.so build/props-sab-mappath/lv2_property_fixture.c -lm
 	! ./tests/clap_properties_test $(abspath build/props-sab-mappath/lv2) > build/props-sab-mappath/log 2>&1
 	grep -q '^FAIL the fresh instance plays at -12.00 dB' build/props-sab-mappath/log
+	@# the state folder (spec §6.5): a save handed no map of its folder stores the path absolute; a held state restored
+	@# without the folder it was loaded from finds no file
+	mkdir -p build/props-sab-foldersave build/props-sab-folderload
+	sed -e 's|state_features(in, g_state_folder),$$|in->state_ptrs,|' lv2/core/lv2_instance.c > build/props-sab-foldersave/lv2_instance.c
+	! cmp -s lv2/core/lv2_instance.c build/props-sab-foldersave/lv2_instance.c
+	$(PROPS_SAB_CC) -Ilv2/core -o build/props-sab-foldersave/test $< $(CORE_SRC) $(filter-out lv2/core/lv2_instance.c,$(LV2_CORE_SRC)) \
+	    build/props-sab-foldersave/lv2_instance.c $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
+	! ./build/props-sab-foldersave/test $(abspath build/lv2) > build/props-sab-foldersave/log 2>&1
+	grep -q '^FAIL portable: the state names the file relative to its folder' build/props-sab-foldersave/log
+	sed -e 's|state_features(in, in->state_folder), &in->map)|in->state_ptrs, \&in->map)|' lv2/core/lv2_instance.c > build/props-sab-folderload/lv2_instance.c
+	! cmp -s lv2/core/lv2_instance.c build/props-sab-folderload/lv2_instance.c
+	$(PROPS_SAB_CC) -Ilv2/core -o build/props-sab-folderload/test $< $(CORE_SRC) $(filter-out lv2/core/lv2_instance.c,$(LV2_CORE_SRC)) \
+	    build/props-sab-folderload/lv2_instance.c $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
+	! ./build/props-sab-folderload/test $(abspath build/lv2) > build/props-sab-folderload/log 2>&1
+	grep -q '^FAIL portable: the moved state plays at -12.00 dB' build/props-sab-folderload/log
 	@# plugin-hostd#396: a report read only from a patch:Set or patch:Put; a patch output only one that lists patch:Message
 	@# alone; no patch:Get of an asked property. Each leaves the #asked twin's value the host's write or never the plugin's
 	mkdir -p build/props-sab-verb build/props-sab-only build/props-sab-ask
@@ -916,7 +959,7 @@ test-properties-sabotage: tests/clap_properties_test.c tests/clap_properties_tes
 	    $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 	! ./build/props-sab-ask/test $(abspath build/lv2) > build/props-sab-ask/log 2>&1
 	grep -q '^FAIL asked: once read, the plugin answers the path' build/props-sab-ask/log
-	@echo "properties sabotage: the dropped set, the silent registry, the path kept without mapPath, the report read from patch:Set alone, the patch output that lists patch:Message alone and the unasked property each red"
+	@echo "properties sabotage: the dropped set, the silent registry, the path kept without mapPath, the report read from patch:Set alone, the patch output that lists patch:Message alone, the unasked property, the save with no folder map and the restore with no folder each red"
 
 tests/lv2_restart_race_tsan: tests/lv2_restart_race_test.c $(CORE_SRC) $(CORE_HEADERS) $(LV2_CORE_SRC) $(LV2_CLAP_SRC) $(LV2_HEADERS)
 	$(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \
@@ -1563,6 +1606,15 @@ test-jack-window-wl: $(PROG) $(NOX11_PROG) tests/fake_gui_wl.clap tests/fake.cla
 test-jack-synth: $(PROG) tests/fake_synth.clap tests/fake.clap tests/jack_synth_probe
 	OMX_REPLY_HOST_NOTE_QUEUE_FULL_RESP='$(call host_declared,OMX_REPLY_HOST_NOTE_QUEUE_FULL_RESP)' ./tests/jack_synth_e2e.sh
 
+# MPE under a private JACK2 server on the dummy driver (#322): a lower zone, two notes on member channels bent
+# apart, read from the host's note trace (OMX_CLAP_NOTE_TRACE) and the probe's pitches, at 48, 96 and 192 kHz; Surge XT
+# when installed, Pianoteq's LV2 when MPE_PIANOTEQ_LV2 names its bundle's directory
+test-jack-mpe: $(PROG) tests/fake_synth.clap tests/jack_mpe_probe
+	./tests/jack_mpe_e2e.sh
+
+tests/jack_mpe_probe: tests/jack_mpe_probe.c
+	$(CC) $(shell $(PKG_CONFIG) --cflags jack) $(CFLAGS) -Werror -o $@ $< $(shell $(PKG_CONFIG) --libs jack) -lm
+
 # the transport over jack in the same kind of namespace: set_bpm, set_bpb, transport and transport_sync against a CLAP
 # transport probe, then with -t the JACK transport located, started and stopped by tests/jack_transport_ctl
 test-jack-transport: $(PROG) tests/fake_transport.clap tests/jack_transport_ctl
@@ -1837,6 +1889,7 @@ FIXTURES_CFLAGS = $(CFLAGS)
 include tests/fixtures.mk
 LV2_BUNDLES = build/lv2/omx-host-fixture.lv2/omx-host-fixture.so build/lv2/omx-worker-gain.lv2/omx-worker-gain.so \
               build/lv2/omx-lv2-fakes.lv2/omx-lv2-fakes.so build/lv2/omx-patch-fixture.lv2/omx-patch-fixture.so \
+              build/lv2/omx-patch-order.lv2/omx-patch-order.so \
               build/lv2/omx-property-fixture.lv2/omx-property-fixture.so \
               build/lv2/omx-midi-echo.lv2/omx-midi-echo.so \
               build/lv2/omx-time-probe.lv2/omx-time-probe.so \
@@ -1935,6 +1988,13 @@ build/lv2/omx-patch-fixture.lv2/omx-patch-fixture.so: $(LV2_FIXTURE_DIR)/lv2_pat
 	cp $(LV2_FIXTURE_DIR)/omx-patch-fixture.lv2/*.ttl $(@D)/
 	$(CC) $(LV2_FIXTURE_CFLAGS) -o $@ $< -lm
 
+# the order twins: the patch fixture's binary again, beside the TTL that groups and orders its parameters in the shapes
+# the LV2 specifications do not define (omx-patch-order.lv2/manifest.ttl says which; test-lv2-validate holds them)
+build/lv2/omx-patch-order.lv2/omx-patch-order.so: $(LV2_FIXTURE_DIR)/lv2_patch_fixture.c $(wildcard $(LV2_FIXTURE_DIR)/omx-patch-order.lv2/*.ttl)
+	@mkdir -p $(@D)
+	cp $(LV2_FIXTURE_DIR)/omx-patch-order.lv2/*.ttl $(@D)/
+	$(CC) $(LV2_FIXTURE_CFLAGS) -o $@ $< -lm
+
 # the file and text properties of stage 3 (lv2-as-clap-adapter spec §10.3, #15)
 build/lv2/omx-property-fixture.lv2/omx-property-fixture.so: $(LV2_FIXTURE_DIR)/lv2_property_fixture.c $(wildcard $(LV2_FIXTURE_DIR)/omx-property-fixture.lv2/*.ttl)
 	@mkdir -p $(@D)
@@ -2030,7 +2090,7 @@ test-lv2-tsan: $(LV2_TSAN_DIR)/lv2_activate_run_race_test $(LV2_BUNDLES)
 .PHONY: test-lv2 test-lv2-plain test-package test-lv2-core test-lv2-clap test-lv2-link install-lv2
 # the LV2 adapter's plain tier, and with it its sanitizer tiers (address, thread), which CI runs in a job with their
 # environment
-test-lv2-plain: test-lv2-core test-lv2-clap test-lv2-link test-lv2-validate test-lv2-drain-sabotage test-fault-trap test-fault-trap-sabotage
+test-lv2-plain: test-lv2-core test-lv2-clap test-lv2-param-order test-lv2-link test-lv2-validate test-lv2-drain-sabotage test-fault-trap test-fault-trap-sabotage
 test-lv2: test-lv2-plain test-lv2-asan test-lv2-tsan
 # what a package build runs (the spec's %check, debian/rules' dh_auto_test): the plain tier, no sanitizer; a package
 # build has no libtsan and may not map ThreadSanitizer's address space (#32, tests/package-check-plain.sh)
@@ -2069,7 +2129,21 @@ test-fault-trap-sabotage: lv2/tests/lv2_fault_trap_test.c src/fault_trap.c $(COR
 	done
 
 # lv2/clap: the CLAP face of the adapter, and the arms whose body is libomx-clap's run through it
-test-lv2-clap: lv2/tests/lv2_clap_test $(LV2_BUNDLES) $(LV2_HINTS_BUNDLES)
+# lv2_param_order's out-of-memory path: its allocation failing answers -1 and leaks nothing (lv2_param_order.h)
+lv2/tests/lv2_param_order_test: lv2/tests/lv2_param_order_test.c lv2/core/lv2_param_order.h lv2/core/lv2_core.h
+	$(CC) -Isrc -Ilv2/core -DOMX_ABI_LV2 $(LV2_CFLAGS) $(CFLAGS) -Werror -o $@ lv2/tests/lv2_param_order_test.c
+.PHONY: test-lv2-param-order
+test-lv2-param-order: lv2/tests/lv2_param_order_test
+	./lv2/tests/lv2_param_order_test
+
+# the data bundle that gives Pianoteq 9 Zynthian's order: a copy of zynthian-sys's, no plugin of its own, its priorities
+# joining the plugin's own data through rdfs:seeAlso (lv2_param_order.h)
+LV2_LAYOUT_BUNDLES = build/lv2/zynthian-pianoteq-layout.lv2/manifest.ttl
+build/lv2/zynthian-pianoteq-layout.lv2/manifest.ttl: $(wildcard $(LV2_FIXTURE_DIR)/zynthian-pianoteq-layout.lv2/*.ttl)
+	@mkdir -p $(@D)
+	cp $(LV2_FIXTURE_DIR)/zynthian-pianoteq-layout.lv2/*.ttl $(@D)/
+
+test-lv2-clap: lv2/tests/lv2_clap_test $(LV2_BUNDLES) $(LV2_HINTS_BUNDLES) $(LV2_LAYOUT_BUNDLES)
 	./lv2/tests/lv2_clap_test build/lv2
 
 # each guard of the no-copy adapter broken in a copy of the sources, tests/lv2_direct_sabotage.sh
@@ -2122,10 +2196,14 @@ lv2-stage2-kinds:
 	echo "ok   the kinds check fails on an empty fixture tree"
 .PHONY: lv2-stage2-kinds
 
-# the fixture bundles against the LV2 specifications, with lv2_validate (the lv2 package's) when it is installed
+# the fixture bundles against the LV2 specifications, with lv2_validate (the lv2 package's) when it is installed; the
+# Pianoteq layout bundle is data about another bundle's parameters, undefined without it, so it is not validated alone;
+# the order twins' bundle holds two shapes the specifications do not define on purpose, and lv2_validate must report
+# those and nothing else (lv2/tests/lv2_validate_offspec.sh)
 test-lv2-validate: $(LV2_BUNDLES)
 	@if command -v lv2_validate >/dev/null && command -v sord_validate >/dev/null; then \
-	    for b in build/lv2/*.lv2; do lv2_validate $$b/*.ttl 2>&1 | tail -1 | tee build/lv2/validate.txt; grep -q '^Found 0 errors' build/lv2/validate.txt || exit 1; done; \
+	    for b in build/lv2/*.lv2; do case $$b in *zynthian-pianoteq-layout.lv2|*omx-patch-order.lv2) continue;; esac; lv2_validate $$b/*.ttl 2>&1 | tail -1 | tee build/lv2/validate.txt; grep -q '^Found 0 errors' build/lv2/validate.txt || exit 1; done; \
+	    ./lv2/tests/lv2_validate_offspec.sh build/lv2/omx-patch-order.lv2 || exit 1; \
 	    echo "ok   every fixture bundle validates"; \
 	else echo "lv2_validate or sord_validate is not installed: the fixture bundles were not validated"; fi
 .PHONY: test-lv2-validate

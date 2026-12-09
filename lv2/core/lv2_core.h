@@ -542,7 +542,10 @@ void lv2_instance_deactivate(struct lv2_instance *in);
  * activate leaves it, until the next activate. */
 int lv2_instance_reset(struct lv2_instance *in);
 
-/* Deactivate when active, LV2 cleanup, free. */
+/** Deactivate when active, LV2 cleanup, free.
+ * PRE: none (NULL is a no-op).
+ * POST: the instance is deactivated, cleaned up and freed, `in` no longer valid; the directory it made is removed, what
+ * a save copied out of it stays. */
 void lv2_instance_free(struct lv2_instance *in);
 
 /* The audio buffers the plugin's ports are connected to, `max_frames` each, valid from the activate that sized them. */
@@ -696,21 +699,37 @@ void lv2_instance_worker_quiesce(struct lv2_instance *in);
 /* Whether the instance runs a worker thread now. */
 int lv2_instance_has_worker(const struct lv2_instance *in);
 
-/* [main] The instance's state as LV2 Turtle, lilv's own format, malloc'd for the caller to free. NULL before the first
- * activate (there is no handle to read), or when lilv refuses. */
+/** [main] The folder the next state saves write into and the next state loads read from, as the host names it (omx-clap-host's
+ * state_save <dir> and state_load <dir>); NULL or "" for none. A save abstracts a path under it relative to it, any other
+ * stays absolute; a load holds it with the state, and every restore of that state resolves a relative path against it,
+ * so a folder moved whole restores the same files (lv2-as-clap-adapter spec §6.5). With none, lilv's own map is used.
+ * PRE: none (NULL and "" name no folder).
+ * POST: the state folder is `dir`'s real path (`dir` as given when it does not resolve), or none for NULL or "". */
+void lv2_core_state_folder_set(const char *dir);
+
+/** [main] The instance's state as LV2 Turtle, lilv's own format, malloc'd for the caller to free. NULL before the first
+ * activate (there is no handle to read), or when lilv refuses.
+ * PRE: none (a NULL `in` answers NULL).
+ * POST: a NUL-terminated text the caller frees, or NULL; the instance's held state is unchanged. */
 char *lv2_instance_state_save(struct lv2_instance *in);
 
-/* [main] Hold a state, as lv2_instance_state_save wrote it, for the instance: restored after the default state each time
+/** [main] Hold a state, as lv2_instance_state_save wrote it, for the instance: restored after the default state each time
  * the instance is instantiated and at each activate that follows a load, before LV2 activate. The state is held, not
  * applied, so a load while active takes effect at the activate the host's restart brings. -1 with `why` when the text
- * does not parse; the held state is then unchanged. */
+ * does not parse; the held state is then unchanged.
+ * PRE: none (a NULL `in` or `text` is refused with -1; a NULL `why` is not written).
+ * POST: 0 with `why` "": a copy of `text` held with the current state folder, to restore at the next instantiation or
+ * activate; -1 with `why` hosting.state.unreadable: the held state unchanged. */
 int lv2_instance_state_load(struct lv2_instance *in, const char *text, char why[LV2_CORE_WHY_MAX]);
 
-/* [main] A state restored into the running instance at once, beside the audio role's run(), for a plugin that declares
+/** [main] A state restored into the running instance at once, beside the audio role's run(), for a plugin that declares
  * state:threadSafeRestore: its restore() gets the worker's schedule and finishes through it, so the new state reaches
  * the audio a block or two later and no restart is needed. The state is held as a load holds it, for a later
  * instantiation. 0, or -1 with `why` (hosting.state.unreadable) when the plugin does not declare the feature, has no
- * worker, the instance is not active, or the text does not parse: the caller then holds it for the next activate. */
+ * worker, the instance is not active, or the text does not parse: the caller then holds it for the next activate.
+ * PRE: none (a NULL `in` or `text` is refused with -1; a NULL `why` is not written).
+ * POST: 0 with `why` "": the state applied and held with the current state folder; -1 with `why`
+ * hosting.state.unreadable: the held state unchanged. */
 int lv2_instance_state_restore_live(struct lv2_instance *in, const char *text, char why[LV2_CORE_WHY_MAX]);
 
 /* The block lengths told to the running plugin through its options:interface since it was made: a shorter block that

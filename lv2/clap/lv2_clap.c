@@ -2182,6 +2182,11 @@ static int32_t text_of_uri(const struct shim *s, const char *uri)
     return -1;
 }
 
+void omx_clap_lv2_state_folder_set(const char *dir)
+{
+    lv2_core_state_folder_set(dir);
+}
+
 bool omx_clap_lv2_patch_param_id(const clap_plugin_t *plugin, const char *uri, clap_id *id)
 {
     const struct shim *s = shim_of_any(plugin);

@@ -12,6 +12,22 @@ Lines for the next release; the release moves them into debian/changelog and the
   Pianoteq-shaped plugin (Volume, Condition, Dynamics, Post Effect Gain first on Main). Checked on Pianoteq 9's trial
   with the bundle: 215 parameters, the same four first, Condition set and read back, the sound moving 2.91 dB
   (`OMX_TEST_PIANOTEQ_LV2`, `lv2_clap_test`).
+- The LSP samplers take their sample files through `patch_set` (plugin-hostd#417): omx-clap-host now installs
+  `omx-lv2-supplements.lv2`, a data bundle on the LV2 path that lists the sample files of LSP Sampler x1 and
+  Multi-Sampler as their `patch:writable` `atom:Path` parameters, which lsp-plugins' TTL omits (its generator lists a
+  path port only at the top of a plugin's ports, the samples sit in port sets). The adapter reads it as the plugin's
+  data bundle; jalv and Zynthian's engines read it too, and show a file controller per sample (8 for Sampler x1, 0
+  before). Rendered by `tools/lv2-supplements.py` from `lv2/supplements/supplements.json`. On the Zynthian Pi, LSP Sampler
+  x1 Stereo's `sf_0`: `resp -103 hosting.patch.not-writable` and silence before; `resp 0`, the note at -15.7 dBFS and
+  the same after a restart (correlation 1.0000), own and chain. `make test-supplements`: the property fixture with no
+  property in its TTL presents none (red), with its rendered supplement both, -12.00 dB through its file.
+- A state is portable with its folder (lv2-as-clap-adapter spec §6.5, owner 2026-12-04): `state_save <dir>` stores an
+  LV2 plugin's file under `<dir>` relative to it, and `state_load <dir>` resolves a relative path against the folder it
+  loads from, at the restore an activate brings later too. The folder moved whole restores the same files; any other
+  path stays absolute. `omx_clap_lv2_state_folder_set` names the folder. Sfizz through plugin-hostd stored
+  `file:///.../snap1/...tone.sfz` and, the folder moved, played -inf dBFS after the load. `make test-properties` arm
+  portable: the state names "samples/gain.txt", the moved folder plays at -12.00 dB and reads the file at its new place;
+  two sabotage arms (no folder map at the save, none at the restore) red.
 - omx-clap-host's note trace (#322): with `OMX_CLAP_NOTE_TRACE` naming a file, every event a plugin with a note
   input is handed is written there, one line each (omx-clap-host(1), ENVIRONMENT), so a proof reads which note id an
   expression reached. `make test-jack-mpe` (a private JACK2 on the dummy driver, desk only): an MPE lower zone, A3 on

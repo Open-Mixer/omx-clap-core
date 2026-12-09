@@ -176,7 +176,7 @@ sed -i 's,LDFLAGS += -s,LDFLAGS +=,g' Makefile
 
 %install
 
-%make_install PREFIX=%{_prefix} LIBDIR=%{_libdir} UDEVDIR=%{_udevrulesdir}
+%make_install PREFIX=%{_prefix} LIBDIR=%{_libdir} LV2DIR=%{_libdir}/lv2 UDEVDIR=%{_udevrulesdir}
 
 %check
 
@@ -191,6 +191,7 @@ make test-package
 %{_mandir}/man1/omx-clap-host.1*
 %{_mandir}/man1/omx-clap-scan.1*
 %{_udevrulesdir}/60-omx-clap-host.rules
+%{_libdir}/lv2/omx-lv2-supplements.lv2/
 
 %files tests
 %license COPYING

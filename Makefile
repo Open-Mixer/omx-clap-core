@@ -577,7 +577,7 @@ docs-site: docs
 	cp docs/*.md $(DOCS_OUT)/docs/
 
 clean:
-	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_fault_trap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/instance_footprint_test tests/instance_footprint_sabotage tests/instance_footprint_sabotage.log tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_mpe_probe tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan tests/jack_ump_probe tests/ump_seq_send tests/ump_input_test tests/fake_event_log.clap
+	@rm -rf src/*.o src/*.d tests/*.d lv2/*/*.o lv2/*/*.d $(LV2_LIB) tests/clap_state_busy_test tests/jack_identity_align_test lv2/tests/lv2_run_test lv2/tests/lv2_host_test lv2/tests/lv2_patch_test lv2/tests/lv2_features_test lv2/tests/lv2_clap_test lv2/tests/lv2_param_order_test lv2/tests/lv2_fault_trap_test lv2/tests/lv2_cost lv2/tests/lv2_link_test $(PROG) $(SCAN_PROG) $(CORE_SO)* build tests/clap_host_test tests/core_link_test tests/clap_scan_test tests/clap_stage_test tests/clap_core_test tests/clap_untrusted_test tests/instance_footprint_test tests/instance_footprint_sabotage tests/instance_footprint_sabotage.log tests/clap_untrusted_asan tests/clap_scan_asan tests/msgring_test tests/transport_seqlock_test tests/transport_seqlock_tsan tests/cycle_gate_tsan tests/active_race_tsan tests/host_transport_test tests/quiet_death_test tests/xrun_report_test tests/live_list_test tests/state_root_test tests/jack_xrun_shim.so tests/fault-*.clap tests/fake.clap tests/fake_synth.clap tests/fake_compressor.clap tests/fake_gui.clap tests/fake_panel.clap tests/crash.clap tests/jack_latency_probe tests/jack_synth_probe tests/jack_mpe_probe tests/jack_notes_out_probe tests/jack_transport_ctl tests/fake_transport.clap tests/jack_meter_source tests/jack_identity tests/jack_parity tests/clap_layout_pin tests/clap_raw_test tests/lv2_locate_test tests/param_contract_test tests/panel_abi_test tests/scan_panel_words_test tests/fake_mover.clap tests/clap_unoffered_test tests/preset_file_test tools/preset-census tests/resource_hints_test tests/thread_pool_test tests/thread_pool_tsan tests/thread_pool_bench tests/chain_bench tests/fake_tool.clap tests/fake_pool.clap tests/fake_pool_tsan.clap tests/open_timed_tsan tests/effects_meter_test tests/window_test tests/lv2_restart_race_tsan tests/jack_ump_probe tests/ump_seq_send tests/ump_input_test tests/fake_event_log.clap
 
 -include $(wildcard src/*.d lv2/*/*.d)
 
@@ -1901,6 +1901,7 @@ FIXTURES_CFLAGS = $(CFLAGS)
 include tests/fixtures.mk
 LV2_BUNDLES = build/lv2/omx-host-fixture.lv2/omx-host-fixture.so build/lv2/omx-worker-gain.lv2/omx-worker-gain.so \
               build/lv2/omx-lv2-fakes.lv2/omx-lv2-fakes.so build/lv2/omx-patch-fixture.lv2/omx-patch-fixture.so \
+              build/lv2/omx-patch-order.lv2/omx-patch-order.so \
               build/lv2/omx-property-fixture.lv2/omx-property-fixture.so \
               build/lv2/omx-midi-echo.lv2/omx-midi-echo.so \
               build/lv2/omx-time-probe.lv2/omx-time-probe.so \
@@ -1999,6 +2000,13 @@ build/lv2/omx-patch-fixture.lv2/omx-patch-fixture.so: $(LV2_FIXTURE_DIR)/lv2_pat
 	cp $(LV2_FIXTURE_DIR)/omx-patch-fixture.lv2/*.ttl $(@D)/
 	$(CC) $(LV2_FIXTURE_CFLAGS) -o $@ $< -lm
 
+# the order twins: the patch fixture's binary again, beside the TTL that groups and orders its parameters in the shapes
+# the LV2 specifications do not define (omx-patch-order.lv2/manifest.ttl says which; test-lv2-validate holds them)
+build/lv2/omx-patch-order.lv2/omx-patch-order.so: $(LV2_FIXTURE_DIR)/lv2_patch_fixture.c $(wildcard $(LV2_FIXTURE_DIR)/omx-patch-order.lv2/*.ttl)
+	@mkdir -p $(@D)
+	cp $(LV2_FIXTURE_DIR)/omx-patch-order.lv2/*.ttl $(@D)/
+	$(CC) $(LV2_FIXTURE_CFLAGS) -o $@ $< -lm
+
 # the file and text properties of stage 3 (lv2-as-clap-adapter spec §10.3, #15)
 build/lv2/omx-property-fixture.lv2/omx-property-fixture.so: $(LV2_FIXTURE_DIR)/lv2_property_fixture.c $(wildcard $(LV2_FIXTURE_DIR)/omx-property-fixture.lv2/*.ttl)
 	@mkdir -p $(@D)
@@ -2094,7 +2102,7 @@ test-lv2-tsan: $(LV2_TSAN_DIR)/lv2_activate_run_race_test $(LV2_BUNDLES)
 .PHONY: test-lv2 test-lv2-plain test-package test-lv2-core test-lv2-clap test-lv2-link install-lv2
 # the LV2 adapter's plain tier, and with it its sanitizer tiers (address, thread), which CI runs in a job with their
 # environment
-test-lv2-plain: test-lv2-core test-lv2-clap test-lv2-link test-lv2-validate test-lv2-drain-sabotage test-fault-trap test-fault-trap-sabotage
+test-lv2-plain: test-lv2-core test-lv2-clap test-lv2-param-order test-lv2-link test-lv2-validate test-lv2-drain-sabotage test-fault-trap test-fault-trap-sabotage
 test-lv2: test-lv2-plain test-lv2-asan test-lv2-tsan
 # what a package build runs (the spec's %check, debian/rules' dh_auto_test): the plain tier, no sanitizer; a package
 # build has no libtsan and may not map ThreadSanitizer's address space (#32, tests/package-check-plain.sh)
@@ -2133,7 +2141,21 @@ test-fault-trap-sabotage: lv2/tests/lv2_fault_trap_test.c src/fault_trap.c $(COR
 	done
 
 # lv2/clap: the CLAP face of the adapter, and the arms whose body is libomx-clap's run through it
-test-lv2-clap: lv2/tests/lv2_clap_test $(LV2_BUNDLES) $(LV2_HINTS_BUNDLES)
+# lv2_param_order's out-of-memory path: its allocation failing answers -1 and leaks nothing (lv2_param_order.h)
+lv2/tests/lv2_param_order_test: lv2/tests/lv2_param_order_test.c lv2/core/lv2_param_order.h lv2/core/lv2_core.h
+	$(CC) -Isrc -Ilv2/core -DOMX_ABI_LV2 $(LV2_CFLAGS) $(CFLAGS) -Werror -o $@ lv2/tests/lv2_param_order_test.c
+.PHONY: test-lv2-param-order
+test-lv2-param-order: lv2/tests/lv2_param_order_test
+	./lv2/tests/lv2_param_order_test
+
+# the data bundle that gives Pianoteq 9 Zynthian's order: a copy of zynthian-sys's, no plugin of its own, its priorities
+# joining the plugin's own data through rdfs:seeAlso (lv2_param_order.h)
+LV2_LAYOUT_BUNDLES = build/lv2/zynthian-pianoteq-layout.lv2/manifest.ttl
+build/lv2/zynthian-pianoteq-layout.lv2/manifest.ttl: $(wildcard $(LV2_FIXTURE_DIR)/zynthian-pianoteq-layout.lv2/*.ttl)
+	@mkdir -p $(@D)
+	cp $(LV2_FIXTURE_DIR)/zynthian-pianoteq-layout.lv2/*.ttl $(@D)/
+
+test-lv2-clap: lv2/tests/lv2_clap_test $(LV2_BUNDLES) $(LV2_HINTS_BUNDLES) $(LV2_LAYOUT_BUNDLES)
 	./lv2/tests/lv2_clap_test build/lv2
 
 # each guard of the no-copy adapter broken in a copy of the sources, tests/lv2_direct_sabotage.sh
@@ -2186,10 +2208,14 @@ lv2-stage2-kinds:
 	echo "ok   the kinds check fails on an empty fixture tree"
 .PHONY: lv2-stage2-kinds
 
-# the fixture bundles against the LV2 specifications, with lv2_validate (the lv2 package's) when it is installed
+# the fixture bundles against the LV2 specifications, with lv2_validate (the lv2 package's) when it is installed; the
+# Pianoteq layout bundle is data about another bundle's parameters, undefined without it, so it is not validated alone;
+# the order twins' bundle holds two shapes the specifications do not define on purpose, and lv2_validate must report
+# those and nothing else (lv2/tests/lv2_validate_offspec.sh)
 test-lv2-validate: $(LV2_BUNDLES)
 	@if command -v lv2_validate >/dev/null && command -v sord_validate >/dev/null; then \
-	    for b in build/lv2/*.lv2; do lv2_validate $$b/*.ttl 2>&1 | tail -1 | tee build/lv2/validate.txt; grep -q '^Found 0 errors' build/lv2/validate.txt || exit 1; done; \
+	    for b in build/lv2/*.lv2; do case $$b in *zynthian-pianoteq-layout.lv2|*omx-patch-order.lv2) continue;; esac; lv2_validate $$b/*.ttl 2>&1 | tail -1 | tee build/lv2/validate.txt; grep -q '^Found 0 errors' build/lv2/validate.txt || exit 1; done; \
+	    ./lv2/tests/lv2_validate_offspec.sh build/lv2/omx-patch-order.lv2 || exit 1; \
 	    echo "ok   every fixture bundle validates"; \
 	else echo "lv2_validate or sord_validate is not installed: the fixture bundles were not validated"; fi
 .PHONY: test-lv2-validate

@@ -20,6 +20,14 @@ Lines for the next release; the release moves them into debian/changelog and the
   `file:///.../snap1/...tone.sfz` and, the folder moved, played -inf dBFS after the load. `make test-properties` arm
   portable: the state names "samples/gain.txt", the moved folder plays at -12.00 dB and reads the file at its new place;
   two sabotage arms (no folder map at the save, none at the restore) red.
+- An LV2 plugin's numeric patch parameters carry their pg:group as the CLAP parameter's module and are listed in
+  Zynthian's generic order (#326): display priority plus a million times the group's, highest first, ties in URI
+  order. The ids stay the URIs' order. No plugin is known by name: a plugin whose TTL lacks an order is given one by a
+  data bundle beside it (a manifest naming the plugin, no plugin of its own). Pianoteq 9's order, Zynthian's
+  pt_ctrl_map, is such a bundle, zynthian-pianoteq-layout.lv2 in zynthian-sys; the tests carry a copy and a
+  Pianoteq-shaped plugin (Volume, Condition, Dynamics, Post Effect Gain first on Main). Checked on Pianoteq 9's trial
+  with the bundle: 215 parameters, the same four first, Condition set and read back, the sound moving 2.91 dB
+  (`OMX_TEST_PIANOTEQ_LV2`, `lv2_clap_test`).
 - omx-clap-host's note trace (#322): with `OMX_CLAP_NOTE_TRACE` naming a file, every event a plugin with a note
   input is handed is written there, one line each (omx-clap-host(1), ENVIRONMENT), so a proof reads which note id an
   expression reached. `make test-jack-mpe` (a private JACK2 on the dummy driver, desk only): an MPE lower zone, A3 on

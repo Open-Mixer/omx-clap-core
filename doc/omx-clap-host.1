@@ -491,6 +491,21 @@ core keeps every plugin of the host silent for 100 ms or more before its
 supervisor can start it again. Set this to
 .B 1
 to keep the core dumps, for a crash to debug.
+.TP
+.B OMX_CLAP_NOTE_TRACE
+A file the host appends the note trace to: every event a plugin with a note
+input is handed (a note, a note expression, a MIDI or MIDI 2.0 message), one
+line each, written by the control thread's tick from a ring the audio thread
+fills, never waiting:
+.IR "<instance> <frame> on|off|choke id <id> ch <channel> key <key> vel <v>" ,
+.IR "<instance> <frame> expr <name> id <id> ch <channel> key <key> value <v>" ,
+.IR "<instance> <frame> midi <b0> <b1> <b2>" ,
+.IR "<instance> <frame> midi2 <w0> <w1> <w2> <w3>" ;
+the frame counts the cycles the plugin ran in, the channel is CLAP's (0 to
+15), and a full ring is said as
+.IR "<instance> dropped <n>" .
+Unset, there is no ring and no copy. For proofs and debugging (which note id
+an MPE bend reached), not for a live show.
 .SH SEE ALSO
 .BR mod\-host (1),
 .BR jackd (1),

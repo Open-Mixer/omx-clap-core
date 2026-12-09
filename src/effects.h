@@ -60,8 +60,22 @@
 
 /* the state root -s names, before effects_init; NULL for the default ($XDG_STATE_HOME/omx-clap-host) */
 void effects_set_state_root(const char *dir);
+/** The host's start, once, before the first effects_add: the note trace, the CLAP core, the chains, the LV2 adapter, the
+ * windows, the xrun report, and --ump-input=alsa's sequencer client.
+ * PRE: none.
+ * POST: SUCCESS with no chain and no instance; ERR_INSTANCE_INVALID when the CLAP core cannot be configured;
+ * ERR_JACK_CLIENT_CREATION when --ump-input=alsa's sequencer client cannot open. */
 int effects_init(void);
+/** The host's stop: every instance removed, the note trace closed, the UMP input stopped, the windows finished, the
+ * global JACK client closed.
+ * PRE: none.
+ * POST: SUCCESS; no instance, no note trace, no carrier and no global JACK client remain. */
 int effects_finish(void);
+/** add <uri> <instance>: a CLAP plugin (clap:<path>#<id>) or an LV2 plugin (lv2:<uri>, or the URI alone) as `instance`,
+ * its JACK client named `client_name` (effect_<instance> for NULL or "").
+ * PRE: none (a URI of neither form, an invalid or taken instance number are refused with their code).
+ * POST: SUCCESS with the instance live; otherwise an ERR_* code, effects_add_reason() naming its hosting.* code when it
+ * has one. */
 int effects_add(const char *uri, int instance, const char *client_name);
 /* the hosting.* code of the last effects_add that failed with one, "" when it named none */
 const char *effects_add_reason(void);

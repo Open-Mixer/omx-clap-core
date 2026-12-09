@@ -386,6 +386,17 @@ zone; a count of 0 ends it. The library's caller may set a zone itself
 `OMX_CLAP_MPE_UPPER` with `members` 0 ends that zone only;
 `OMX_CLAP_MPE_OFF` ends both).
 
+A port in the MIDI dialect that does not also declare MIDI MPE (an LV2
+instrument through the adapter, a CLAP that prefers MIDI and declares no
+MPE) gets the MIDI 1.0 downgrade of a zone: the zones are read as above, and
+every channel message of a member channel reaches the plugin on its zone's
+master channel (1 for the lower zone, 16 for the upper), so a plugin that
+plays one channel hears every note of the zone, each member's bend, pressure
+and controllers channel-wide (`omx_clap_mpe_merge`; `t_mpe_midi_downgrade`).
+The master's own messages, the configuration message and every channel
+outside the zones pass as they are. A port that declares MIDI MPE, in either
+dialect, gets every message raw and reads the zone itself.
+
 With both zones live the members share channels 2 to 15, so the zone just
 configured wins: the other zone keeps the channels left (14 minus the new
 zone's members, none when the new zone has 15) and ends when none are left.
@@ -406,6 +417,60 @@ semitones on the members and 2 on the master, MPE's defaults, until RPN 0 on
 that zone's master or one of its members sets another; the zone's own
 configuration message returns them to the defaults, and the other zone's stay.
 
+MIDI 2.0 (Universal MIDI Packet). A UMP input goes through the same layer
+(`omx_clap_ump_in_ids`, `omx_clap_host_ump_in`), the same note ids and the
+same MPE zones as MIDI 1.0. Message type 2 (MIDI 1.0 in a UMP) is read as
+its status and data bytes, exactly as the same bytes from JACK MIDI. Message
+type 4 (MIDI 2.0 channel voice) goes by the plugin's note dialect:
+
+- CLAP: a note on or off keeps its 16-bit velocity whole (velocity / 65535;
+  a MIDI 2.0 note on of velocity 0 is a note on, as MIDI 2.0 says) and takes
+  or carries its note id. Per-note pitch bend is `TUNING` of that note's id,
+  48 semitones full scale (`OMX_CLAP_UMP_NOTE_BEND_SEMITONES`, MPE's member
+  default; a per-note bend sensitivity the device sends is not read). Poly
+  pressure is `PRESSURE` of that note. The registered per-note controllers
+  that have a CLAP expression become it on that note's id: #1 modulation
+  `VIBRATO`, #7 volume `VOLUME` (twice the value's fraction, so the centre
+  `0x80000000` is unity and the top +6 dB), #10 pan `PAN`, #11 expression
+  `EXPRESSION`, #74 brightness `BRIGHTNESS`; 0 to 1 is the 32-bit value over
+  `0xffffffff`. #3 (pitch 7.25) is not mapped: CLAP holds one `TUNING` per
+  note, which per-note pitch bend drives. Channel pitch bend and channel
+  pressure keep 32 bits: per note in an MPE zone, channel-wide otherwise
+  (bend times the stage's bend range); controller 74 in a zone is per-note
+  `BRIGHTNESS` at 32 bits. The MPE configuration message and RPN 0 arrive as
+  registered controllers and set the zones as their MIDI 1.0 form does. Every
+  other controller and a program change go as their MIDI 1.0 form would,
+  except that a port that declares MIDI 2.0 and not MIDI takes them unchanged
+  as MIDI 2.0 (all 32 bits). An assignable per-note controller, another
+  registered one, per-note management and the relative controllers go
+  unchanged as MIDI 2.0 when the port declares it, and are counted as
+  unmappable when it does not; a note's attribute (pitch 7.9 among them) is
+  counted, and the note plays.
+- MIDI 2.0: the packet unchanged, as `CLAP_EVENT_MIDI2`.
+- MIDI and MIDI MPE (the MIDI 1.0 fallback): the standard MIDI 2.0 to 1.0
+  downgrade (`omx_clap_midi1_from_midi2`), then read as those bytes. What is
+  lost: velocity from 16 to 7 bits (a note on that would read 0 is sent with
+  velocity 1, never as a note off), controllers, poly and channel pressure
+  from 32 to 7 bits, pitch bend from 32 to 14 bits, a registered or
+  assignable controller to 14 bits (RPN 101/100 or NRPN 99/98, then data
+  entry 6 and 38), a note's attribute; per-note pitch bend, the per-note
+  controllers, per-note management and the relative controllers have no
+  MIDI 1.0 form and are counted as unmappable. A program change with its
+  bank valid is bank select MSB and LSB, then the program. Channels stay as
+  they are: nothing is merged.
+
+Utility (JR timestamps), system and stream packets are dropped as a MIDI 1.0
+real-time byte is; sysex and every other packet type are counted as
+unmappable. The UMP group is not read: every group's channels are the
+input's sixteen. A MIDI 2.0 release keeps the release reserve its MIDI 1.0
+form has (`omx_clap_midi2_is_release`).
+
+Passes, UMP to CLAP: note on and off with 16-bit velocity, per-note pitch bend, poly pressure, per-note controllers 1 7 10 11 74, channel pitch bend and pressure at 32 bits.
+Counts, UMP to CLAP only: another per-note controller, per-note management, relative controllers, a note attribute, sysex.
+Passes, UMP to MIDI and MIDI MPE: every channel voice message with a MIDI 1.0 form, downgraded.
+Counts, UMP to MIDI and MIDI MPE: per-note controllers, per-note pitch bend, per-note management, relative controllers, sysex.
+Passes, UMP to MIDI 2.0: every MIDI 2.0 channel voice message unchanged.
+
 A cycle takes 256 messages (`OMX_HOSTED_STAGE_NOTES_PER_BLOCK`), and keeps the last
 128 of them (`OMX_CLAP_NOTES_RESERVED`) for releases: a note off, a note on
 with velocity 0, all sound off, reset all controllers, all notes off and the
@@ -422,7 +487,8 @@ Nothing is allocated or locked on the audio thread.
 A controller that is not a jack client plays an instrument through the
 socket with the note verbs it shares with plugin-hostd (`contract.d/omx-clap/omx-clap.json`). `note_input <N>` answers
 `resp 0 midi_in` for an instance that takes notes and `resp 0 -` for one
-that takes none. `note_on <N> <channel> <key> <velocity>`,
+that takes none; with `--ump-input=alsa` an instance that takes notes answers
+`resp 0 alsa-seq:<client>:<port>` instead (below). `note_on <N> <channel> <key> <velocity>`,
 `note_off <N> <channel> <key> <velocity>` and `all_notes_off <N>` (controller
 123 on each of the 16 channels) answer `resp 0`, `-513` for an instance that
 takes no notes, and `-902` for a word out of MIDI's range (channel 0 to 15,
@@ -433,6 +499,37 @@ empties at the start of its next cycle, at its first frame and ahead of what
 release reserve and `note_drops` hold for both. A verb the ring has no room
 for (512 messages, which only a stopped graph fills) is not queued at all
 and answers `-517`, plugin-hostd's code for a full note queue.
+
+Where the notes come from: `--ump-input=<off|alsa|jack>`, or the environment
+variable `OMX_CLAP_UMP_INPUT` when the option is not given (how a worker that
+plugin-hostd starts gets it: the worker inherits the daemon's environment). It
+is the host's, for every instance, and each instance reads one place only, so
+a device is never played twice (plugin-hostd#363):
+
+- `off` (the default): `midi_in`, a JACK port of MIDI 1.0 bytes, as above.
+- `alsa`: the host opens one ALSA sequencer client, `omx-clap-host`, in UMP
+  MIDI 2.0 mode (alsa-lib 1.2.10 and kernel 6.5 or later; a host that cannot
+  open it does not start), and each instance that takes notes gets a port of
+  its own on it, `effect_<N>`, and no `midi_in`. `note_input <N>` answers
+  `resp 0 alsa-seq:<client>:<port>`, which `aconnect <device> <client>:<port>`
+  takes as it is. A MIDI 1.0 device connected to it reaches the plugin through
+  the sequencer's own conversion. A reader thread, never the audio thread,
+  takes each packet, dates it in JACK's clock (the sequencer's timestamp of
+  its arrival, against `jack_get_time`) and hands it to the audio thread
+  through a lock-free ring (`UMP_RING_BYTES`, 8 KiB, about 340 packets between
+  two cycles); the audio thread turns the time into a frame from its cycle's
+  times (`jack_get_cycle_times`) and lays the previous cycle's span on this one,
+  so every packet is one period late and their spacing is kept to the frame
+  (`src/ump_input.h`). The notes then go through the one layer above
+  (`omx_clap_host_ump_in`). The note verbs still reach the instance as before.
+  In a chain a member hears its head's packets, as it would its head's
+  `midi_in` (docs/chain.md): the head keeps a cycle's packets
+  (`UMP_CYCLE_PACKETS`, 256; past that one reaches the head alone and counts
+  in each layer's `note_drops` as a dropped note), and a member's own port is
+  emptied unread while it is one.
+- `jack`: `midi_in` is made with PipeWire's raw UMP type (`32 bit raw UMP`),
+  and each of its events is a UMP read through the same layer at its frame.
+  jack2 has no such type: an add on it fails, and the host says why.
 
 A second note input, or a note input that reads none of the CLAP, MIDI, MIDI MPE and MIDI 2.0 dialects,
 is refused at `add` with `resp -102` followed

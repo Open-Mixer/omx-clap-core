@@ -4,6 +4,41 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- An LV2 plugin's numeric patch parameters carry their pg:group as the CLAP parameter's module and are listed in
+  Zynthian's generic order (#326): display priority plus a million times the group's, highest first, ties in URI
+  order. The ids stay the URIs' order. No plugin is known by name: a plugin whose TTL lacks an order is given one by a
+  data bundle beside it (a manifest naming the plugin, no plugin of its own). Pianoteq 9's order, Zynthian's
+  pt_ctrl_map, is such a bundle, zynthian-pianoteq-layout.lv2 in zynthian-sys; the tests carry a copy and a
+  Pianoteq-shaped plugin (Volume, Condition, Dynamics, Post Effect Gain first on Main). Checked on Pianoteq 9's trial
+  with the bundle: 215 parameters, the same four first, Condition set and read back, the sound moving 2.91 dB
+  (`OMX_TEST_PIANOTEQ_LV2`, `lv2_clap_test`).
+- The LSP samplers take their sample files through `patch_set` (plugin-hostd#417): omx-clap-host now installs
+  `omx-lv2-supplements.lv2`, a data bundle on the LV2 path that lists the sample files of LSP Sampler x1 and
+  Multi-Sampler as their `patch:writable` `atom:Path` parameters, which lsp-plugins' TTL omits (its generator lists a
+  path port only at the top of a plugin's ports, the samples sit in port sets). The adapter reads it as the plugin's
+  data bundle; jalv and Zynthian's engines read it too, and show a file controller per sample (8 for Sampler x1, 0
+  before). Rendered by `tools/lv2-supplements.py` from `lv2/supplements/supplements.json`. On the Zynthian Pi, LSP Sampler
+  x1 Stereo's `sf_0`: `resp -103 hosting.patch.not-writable` and silence before; `resp 0`, the note at -15.7 dBFS and
+  the same after a restart (correlation 1.0000), own and chain. `make test-supplements`: the property fixture with no
+  property in its TTL presents none (red), with its rendered supplement both, -12.00 dB through its file.
+- A state is portable with its folder (lv2-as-clap-adapter spec §6.5, owner 2026-12-04): `state_save <dir>` stores an
+  LV2 plugin's file under `<dir>` relative to it, and `state_load <dir>` resolves a relative path against the folder it
+  loads from, at the restore an activate brings later too. The folder moved whole restores the same files; any other
+  path stays absolute. `omx_clap_lv2_state_folder_set` names the folder. Sfizz through plugin-hostd stored
+  `file:///.../snap1/...tone.sfz` and, the folder moved, played -inf dBFS after the load. `make test-properties` arm
+  portable: the state names "samples/gain.txt", the moved folder plays at -12.00 dB and reads the file at its new place;
+  two sabotage arms (no folder map at the save, none at the restore) red.
+- omx-clap-host's note trace (#322): with `OMX_CLAP_NOTE_TRACE` naming a file, every event a plugin with a note
+  input is handed is written there, one line each (omx-clap-host(1), ENVIRONMENT), so a proof reads which note id an
+  expression reached. `make test-jack-mpe` (a private JACK2 on the dummy driver, desk only): an MPE lower zone, A3 on
+  channel 2 and F4 on channel 3 bent one semitone apart; at 48, 96 and 192 kHz synth-poly reads TUNING -1.001953 and
+  +1.001953 on the two note ids, BRIGHTNESS and PRESSURE 0.787402 on theirs; Surge XT 1.3.4 the same expressions and
+  220.00 -> 207.65 Hz, 349.24 -> 370.04 Hz; synth-midi and Pianoteq 9 (LV2) the merged channel; synth-mpe the zone raw.
+- An MPE zone reaches a MIDI-dialect plugin that declares no MPE as MIDI 1.0's downgrade, one merged channel (openmixer
+  engine instrument hosting §5.4, D14): a member channel's notes, bend, pressure and controllers arrive on the zone's
+  master channel (`omx_clap_mpe_merge`), where they arrived each on its own channel, which a one-channel plugin never
+  heard. A port that declares MIDI MPE still gets every message raw. `t_mpe_midi_downgrade` (red before, eight checks);
+  sabotage: the MIDI_MPE guard dropped reds "MIDI with MIDI_MPE declared".
 - The in-process stage's fault trap (#319), what a host that runs plugins on its own audio thread needs before a
   third-party plugin (an LV2 through the adapter as much as a CLAP) runs there. `omx_fault_trap_install` (once per
   process) puts SIGSEGV, SIGBUS and SIGFPE handlers in (SA_SIGINFO, SA_ONSTACK, SA_NODEFER), each chaining to the one it replaced; `omx_fault_trap_thread_arm` gives the audio
@@ -50,6 +85,28 @@ Lines for the next release; the release moves them into debian/changelog and the
   instrument (it had audio-effect), as the scan reports it.
   `make test-chain-instrument`: synth -> x 0.1 reads 0.05567 RMS (-25.09 dBFS), two synths layered 0.11133; the line
   answered -902 before.
+- MIDI 2.0 into the one note translation layer (plugin-hostd#363): `omx_clap_ump_in_ids` / `omx_clap_host_ump_in`
+  read a Universal MIDI Packet through the same note ids and MPE zones as MIDI 1.0. Message type 2 is read as its MIDI
+  1.0 bytes; message type 4 by the plugin's dialect: CLAP gets notes with their 16-bit velocity whole, per-note pitch
+  bend as TUNING, poly pressure as PRESSURE and per-note controllers #1, #7, #10, #11 and #74 as VIBRATO, VOLUME, PAN,
+  EXPRESSION and BRIGHTNESS on the note's id, channel bend and pressure at 32 bits (per note in an MPE zone); MIDI2
+  gets the packet unchanged; MIDI and MIDI_MPE get the standard downgrade (`omx_clap_midi1_from_midi2`), what has no
+  MIDI 1.0 form counted unmappable. tests/clap_stage_test t_ump, closed form at 6 rates, no RT allocation;
+  `make test-ump-sabotage` reds it six ways (note id lost, velocity cut to 7 bits, 32-bit controller cut, downgrade
+  sending velocity 0, per-note bend off its frame, message type 2 misread).
+- omx-clap-host reads MIDI 2.0 (plugin-hostd#363): `--ump-input=<off|alsa|jack>`, its default `$OMX_CLAP_UMP_INPUT`
+  (how a worker plugin-hostd starts gets it). `alsa`: one ALSA sequencer client in UMP MIDI 2.0 mode, a port
+  `effect_<N>` per instance and no `midi_in`; a reader thread dates each packet in JACK's clock and a lock-free ring
+  hands it to the audio thread, which places it on its frame one period late (`src/ump_input.h`). `jack`: `midi_in` of
+  PipeWire's `32 bit raw UMP` type. `note_input` answers `alsa-seq:<client>:<port>` or `midi_in`: one place only.
+  Built with alsa-lib >= 1.2.10 when pkg-config finds it (`ALSA=0` drops it). tests/ump_input_test (closed form);
+  `make test-jack-ump-pw` (PipeWire, frames exact) and `make test-jack-ump-alsa` (desk: jackd dummy, a virtual UMP
+  device, frames within 1 of the schedule at 48 kHz): per-note bend +24 on its note id 480 frames after the note on,
+  velocity 0xabcd and 32-bit values uncut, the MIDI dialect downgraded, MIDI 2.0 word for word.
+  In a chain (#300) a member hears its head's packets at the head's frames, and its own port is left unread while it is
+  one, as with JACK MIDI it hears the head's midi_in: `make test-jack-ump-alsa`'s chain arm, the sequence played into a
+  MIDI 2.0 head's port and its CLAP layer's, the layer logs every packet once at its frame; red with the layer fed
+  nothing (an empty log) and red with the layer reading its own port too (every event twice).
 - A modulation or a gesture is a record of its own kind (#287): the CLAP event type rides in the record's padding (0 a
   plain value) and the stage's event sink builds that event with the plugin's cookie, where the instance kept 512 tags
   (8 KB) to rewrite a value event when the plugin read it. `omx_clap_param_push_kind` and `omx_hosted_queue_push_typed`

@@ -880,6 +880,7 @@ jobs:
               /usr/share/man/man1/omx-clap-host.1.gz /usr/share/man/man1/omx-clap-scan.1.gz \
               /usr/share/omx-clap-host/omx-clap-scan.schema.json \
               /usr/lib/udev/rules.d/60-omx-clap-host.rules \
+              "$(rpm --eval %{_libdir})/lv2/omx-lv2-supplements.lv2/manifest.ttl" \
               /usr/share/doc/omx-clap-host/README.md /usr/share/licenses/omx-clap-host/COPYING | sort > expected.txt
             diff -u expected.txt files.txt
             rpm -qp --requires "$rpm" | tee requires.txt

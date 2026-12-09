@@ -4,6 +4,33 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- The LSP samplers take their sample files through `patch_set` (plugin-hostd#417): omx-clap-host now installs
+  `omx-lv2-supplements.lv2`, a data bundle on the LV2 path that lists the sample files of LSP Sampler x1 and
+  Multi-Sampler as their `patch:writable` `atom:Path` parameters, which lsp-plugins' TTL omits (its generator lists a
+  path port only at the top of a plugin's ports, the samples sit in port sets). The adapter reads it as the plugin's
+  data bundle; jalv and Zynthian's engines read it too, and show a file controller per sample (8 for Sampler x1, 0
+  before). Rendered by `tools/lv2-supplements.py` from `lv2/supplements/supplements.json`. On the Zynthian Pi, LSP Sampler
+  x1 Stereo's `sf_0`: `resp -103 hosting.patch.not-writable` and silence before; `resp 0`, the note at -15.7 dBFS and
+  the same after a restart (correlation 1.0000), own and chain. `make test-supplements`: the property fixture with no
+  property in its TTL presents none (red), with its rendered supplement both, -12.00 dB through its file.
+- A state is portable with its folder (lv2-as-clap-adapter spec §6.5, owner 2026-12-04): `state_save <dir>` stores an
+  LV2 plugin's file under `<dir>` relative to it, and `state_load <dir>` resolves a relative path against the folder it
+  loads from, at the restore an activate brings later too. The folder moved whole restores the same files; any other
+  path stays absolute. `omx_clap_lv2_state_folder_set` names the folder. Sfizz through plugin-hostd stored
+  `file:///.../snap1/...tone.sfz` and, the folder moved, played -inf dBFS after the load. `make test-properties` arm
+  portable: the state names "samples/gain.txt", the moved folder plays at -12.00 dB and reads the file at its new place;
+  two sabotage arms (no folder map at the save, none at the restore) red.
+- omx-clap-host's note trace (#322): with `OMX_CLAP_NOTE_TRACE` naming a file, every event a plugin with a note
+  input is handed is written there, one line each (omx-clap-host(1), ENVIRONMENT), so a proof reads which note id an
+  expression reached. `make test-jack-mpe` (a private JACK2 on the dummy driver, desk only): an MPE lower zone, A3 on
+  channel 2 and F4 on channel 3 bent one semitone apart; at 48, 96 and 192 kHz synth-poly reads TUNING -1.001953 and
+  +1.001953 on the two note ids, BRIGHTNESS and PRESSURE 0.787402 on theirs; Surge XT 1.3.4 the same expressions and
+  220.00 -> 207.65 Hz, 349.24 -> 370.04 Hz; synth-midi and Pianoteq 9 (LV2) the merged channel; synth-mpe the zone raw.
+- An MPE zone reaches a MIDI-dialect plugin that declares no MPE as MIDI 1.0's downgrade, one merged channel (openmixer
+  engine instrument hosting §5.4, D14): a member channel's notes, bend, pressure and controllers arrive on the zone's
+  master channel (`omx_clap_mpe_merge`), where they arrived each on its own channel, which a one-channel plugin never
+  heard. A port that declares MIDI MPE still gets every message raw. `t_mpe_midi_downgrade` (red before, eight checks);
+  sabotage: the MIDI_MPE guard dropped reds "MIDI with MIDI_MPE declared".
 - The in-process stage's fault trap (#319), what a host that runs plugins on its own audio thread needs before a
   third-party plugin (an LV2 through the adapter as much as a CLAP) runs there. `omx_fault_trap_install` (once per
   process) puts SIGSEGV, SIGBUS and SIGFPE handlers in (SA_SIGINFO, SA_ONSTACK, SA_NODEFER), each chaining to the one it replaced; `omx_fault_trap_thread_arm` gives the audio

@@ -1186,12 +1186,12 @@ static int listing_is(char names[][CLAP_NAME_SIZE], char modules[][CLAP_PATH_SIZ
         return 0;
     for (k = 0; k < n; k++)
     {
-        char got[CLAP_NAME_SIZE + CLAP_PATH_SIZE + 2];
+        /* compared in place, not formatted into a buffer: name, a colon, then the module, exactly */
+        size_t nl = strlen(names[k]);
 
-        snprintf(got, sizeof(got), "%s:%s", names[k], modules[k]);
-        if (strcmp(got, want[k]) != 0)
+        if (strncmp(want[k], names[k], nl) != 0 || want[k][nl] != ':' || strcmp(want[k] + nl + 1, modules[k]) != 0)
         {
-            printf("     listing place %u: %s, wanted %s\n", k, got, want[k]);
+            printf("     listing place %u: %s:%s, wanted %s\n", k, names[k], modules[k], want[k]);
             return 0;
         }
     }

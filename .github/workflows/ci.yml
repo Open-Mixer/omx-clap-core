@@ -346,9 +346,6 @@ jobs:
       - name: The checks and sabotage arms make test lists
         run: make $(make -s print-test-plain)
 
-      - name: The sabotage arms that rebuild copies of the sources
-        if: github.event_name != 'pull_request'
-        run: make $(make -s print-test-main-only)
 
       # the command socket's framing against tests/socket_conformance.py: the target makes a namespace of its own
       - name: Test the command socket's framing
@@ -374,17 +371,9 @@ jobs:
         if: github.event_name != 'pull_request'
         run: make test-open-timed
 
-      # each guard of the chain broken in a copy of the sources, tests/clap_chain_test red on it (#311)
-      - name: The sabotage of the chain's guards
-        if: github.event_name != 'pull_request'
-        run: make test-chain-sabotage
 
       # the sabotage of the no-copy LV2 adapter runs in a job of its own beside this one: lv2-direct-sabotage below
 
-      # each guard of the resource hints broken in a copy of the sources, the test that holds it red (#323)
-      - name: The sabotage of the resource hints' guards
-        if: github.event_name != 'pull_request'
-        run: make test-resource-hints-sabotage
 
       - name: Test what a plugin reports about its parameters under AddressSanitizer
         if: github.event_name != 'pull_request'
@@ -558,15 +547,6 @@ jobs:
             echo "::warning::test-jack-xruns SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
           fi
 
-      # and its sabotage: each guard of the xruns line broken in a copy of the tree, the test red on the check that names it
-      - name: The sabotage of the xruns line's guards
-        if: github.event_name != 'pull_request'
-        run: |
-          if unshare --user --map-root-user --net --pid --fork --mount-proc true; then
-            make test-jack-xruns-sabotage
-          else
-            echo "::warning::test-jack-xruns-sabotage SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
-          fi
 
       # the abi_clobber line: a plugin that returns with a callee-saved register changed, said once, the host alive
       - name: Test the abi_clobber line over jack
@@ -642,16 +622,6 @@ jobs:
             echo "::warning::test-jack-lv2 SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
           fi
 
-      # patch_set and patch_get, sabotaged: the verbs unregistered and the numeric property's parameter path dropped, each
-      # arm red on the check that names it
-      - name: Test the patch verbs, sabotaged
-        if: github.event_name != 'pull_request'
-        run: |
-          if unshare --user --map-root-user --net --pid --fork --mount-proc true; then
-            make test-jack-lv2-patch-sabotage
-          else
-            echo "::warning::test-jack-lv2-patch-sabotage SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
-          fi
 
       # preset_list, preset_get and preset_load over the socket: fake_synth's preset-discovery factory and the LV2 fixture
       # bundle through the adapter. The verbs' declarations are plugin-hostd-protocol's (ruling R5).
@@ -717,12 +687,88 @@ jobs:
           echo "The desk-only targets are NOT run here, each for the reason tests/desk_only.tsv gives; the piece of each a CI container can run is a step of this job:"
           awk -F'\t' '$1 ~ /^(test|check)-/ { print "  " $1 ": its CI piece, " $2 ", is a step of this job" }' tests/desk_only.tsv
 
+  # the sabotage arms that rebuild copies of the sources and the jack ones, on a pull request as on a push (owner ruling
+  # 2026-12-09: a sabotage a pull request does not run is found one train later: the xruns line's global-at-start arm,
+  # #306). A job of its own beside build and test, on the same container and setup, so it adds cost and no wall time.
+  # Open-Mixer/.github's sabotage-on-pr-check (public-sources) refuses a condition that skips it.
+  sabotage-arms:
+    needs: checks
+    if: needs.checks.outputs.rpm-count != '0'
+    name: the sabotage arms (${{ matrix.cell.image }})
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: ${{ fromJSON(needs.checks.outputs.rpm) }}
+    container:
+      image: ${{ matrix.cell.image }}
+      # the jack sabotage arms run the host in a user, net, pid and mount namespace of its own
+      options: --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined --security-opt systempaths=unconfined
+    steps:
+      - name: Install the build tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False git gcc make python3 perl-interpreter diffutils pkgconf-pkg-config clap-devel openssl-devel \
+            lv2-devel lilv-devel sord binutils pipewire-jack-audio-connection-kit-devel pipewire pipewire-devel pipewire-utils jack-tools jq iproute util-linux procps-ng libasan libubsan libtsan \
+            python3-numpy python3-lilv \
+            libxcb-devel xorg-x11-server-Xvfb xdotool xprop wayland-devel wayland-protocols-devel weston \
+            dnf5-plugins
+
+      - name: Add the OpenMixer repository
+        uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1
+        with:
+          # a pull request into devel, or a dispatch off main (devel, a devel-wave head), builds against the staging channel
+          staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
+          devel-channel: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_BASE || '' }}
+
+      - uses: actions/checkout@v4
+
+      - name: Install omx-dsp-devel, omx-contract-devel, plugin-hostd-protocol-devel, and mod-host from the OpenMixer channel
+        run: |
+          set -euo pipefail
+          dnf builddep -y --setopt=install_weak_deps=False packaging/omx-clap-host.spec
+          dnf install -y --setopt=install_weak_deps=False cjson-devel mod-host omx-contract python3-plugin-hostd-client
+          pkg-config --exists plugin-hostd-protocol
+          pkg-config --exists omxdsp
+          pkg-config --exists omx-contract
+          command -v mod-host
+
+      - name: Build
+        run: make
+
+      - name: The sabotage arms that rebuild copies of the sources
+        run: make $(make -s print-test-main-only)
+      # each guard of the chain broken in a copy of the sources, tests/clap_chain_test red on it (#311)
+      - name: The sabotage of the chain's guards
+        run: make test-chain-sabotage
+      # each guard of the resource hints broken in a copy of the sources, the test that holds it red (#323)
+      - name: The sabotage of the resource hints' guards
+        run: make test-resource-hints-sabotage
+      # and its sabotage: each guard of the xruns line broken in a copy of the tree, the test red on the check that names it
+      - name: The sabotage of the xruns line's guards
+        run: |
+          if unshare --user --map-root-user --net --pid --fork --mount-proc true; then
+            make test-jack-xruns-sabotage
+          else
+            echo "::warning::test-jack-xruns-sabotage SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
+          fi
+      # patch_set and patch_get, sabotaged: the verbs unregistered and the numeric property's parameter path dropped, each
+      # arm red on the check that names it
+      - name: Test the patch verbs, sabotaged
+        run: |
+          if unshare --user --map-root-user --net --pid --fork --mount-proc true; then
+            make test-jack-lv2-patch-sabotage
+          else
+            echo "::warning::test-jack-lv2-patch-sabotage SKIPPED: this runner refuses a private user and pid namespace with its own /proc"
+          fi
+
   # each guard of the host's chain broken in a copy of the sources, the chain tests red on it (#104). About a quarter of an
   # hour of host runs, in a job of its own beside build and test, on the same container and the same setup.
   chain-host-sabotage:
     needs: checks
     name: the sabotage of the host's chain guards (${{ matrix.cell.image }})
-    if: (github.event_name != 'pull_request') && needs.checks.outputs.rpm-count != '0'
+    if: needs.checks.outputs.rpm-count != '0'
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     # the arms run side by side, as many as the runner has processors (CHAIN_SABOTAGE_PARALLEL), each in copies of
     # one build: a few minutes, with room for an arm stopped once at CHAIN_SABOTAGE_ARM_SECONDS and tried again
@@ -795,7 +841,7 @@ jobs:
   lv2-direct-sabotage:
     needs: checks
     name: the sabotage of the no-copy LV2 adapter (${{ matrix.cell.image }})
-    if: (github.event_name != 'pull_request') && needs.checks.outputs.rpm-count != '0'
+    if: needs.checks.outputs.rpm-count != '0'
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     strategy:

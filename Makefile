@@ -627,7 +627,7 @@ TEST_PLAIN = test-ci-runs-test-list \
     test-rt-gate-sabotage \
     test-package \
     test-bench-jalv-cwd
-# the sabotage arms that rebuild copies of the sources: CI runs them on a push to main and a tag, not on a pull request
+# the sabotage arms that rebuild copies of the sources: CI runs them in the sabotage-arms job, on a pull request as on a push
 TEST_MAIN_ONLY = test-layouts-sabotage \
     test-rt-gate-wake-sabotage \
     test-cycle-gate-sabotage \

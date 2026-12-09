@@ -67,7 +67,7 @@ arm global-never-retired "the global client closes" \
 arm no-global-for-the-last "the host always had an active client" \
     's|    else if (global_open() != SUCCESS)|    else if (1)|'
 arm global-at-start "no global client opened" \
-    's|now_ms() - g_started_ms >= GLOBAL_AFTER_MS|1|'
+    's|now - g_started_ms >= GLOBAL_AFTER_MS|1|'
 
 echo "$failures failed"
 [ "$failures" -eq 0 ]

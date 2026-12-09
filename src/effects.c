@@ -3321,6 +3321,14 @@ static void client_stopping(effect_t *effect)
         atomic_store_explicit(&g_carrier, NULL, memory_order_release);
 }
 
+/* the milliseconds until a host with no instance opens its global client, 0 once GLOBAL_AFTER_MS have passed since it
+ * started: the one home of that deadline, which the idle tick acts on and effects_next_due_ms wakes the loop for, so the
+ * two never disagree (the loop sleeps until its next deadline, #377) */
+static int global_open_wait_ms(uint64_t now)
+{
+    return now - g_started_ms >= GLOBAL_AFTER_MS ? 0 : (int)(GLOBAL_AFTER_MS - (now - g_started_ms));
+}
+
 /* the idle tick's part: the global client closed once an instance client carries, and opened for a host that has had
  * no instance since it started GLOBAL_AFTER_MS ago */
 static void carrier_idle(void)
@@ -3333,7 +3341,7 @@ static void carrier_idle(void)
         g_jack_global_client = NULL;
         g_global_retire = 0;
     }
-    else if (!c && now_ms() - g_started_ms >= GLOBAL_AFTER_MS)
+    else if (!c && global_open_wait_ms(now_ms()) == 0)
         global_open();
 }
 
@@ -5496,7 +5504,7 @@ int effects_next_due_ms(void)
 
     // the global client's open after GLOBAL_AFTER_MS with no instance, or its retire once an instance client carries
     if (!c && !g_jack_global_client)
-        due = now - g_started_ms >= GLOBAL_AFTER_MS ? 0 : (int)(GLOBAL_AFTER_MS - (now - g_started_ms));
+        due = global_open_wait_ms(now);
     else if (g_global_retire && g_jack_global_client && c && c != g_jack_global_client)
         due = 0;
     // a count the one-a-second limit holds back

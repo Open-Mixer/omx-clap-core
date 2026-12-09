@@ -207,9 +207,12 @@ void effects_set_thread_pool(int mode);
 /* control thread, the socket loop's idle call: the wake taken, then every instance's tick. It runs when there is work, a
  * wake (omx_clap_host_wake) or a deadline effects_next_due_ms gave, never at an interval (docs/control-loop.md) */
 void effects_idle(void);
-/* control thread, before each wait of the socket loop: the milliseconds until the next deadline the host has work at
+/** control thread, before each wait of the socket loop: the milliseconds until the next deadline the host has work at
  * (a plugin timer, a monitored output's read, the global client's open or retire, a held xruns line, a relayout or
- * writes waiting, a plugin window), 0 for now, -1 for none: with none the loop sleeps until a command or a wake */
+ * writes waiting, a plugin window), 0 for now, -1 for none: with none the loop sleeps until a command or a wake.
+ * PRE: none (it takes no argument and reads only the host's own state).
+ * POST: -1, or the least of those deadlines in ms, 0 when one is due now; the global client's open is due at the same
+ * moment the idle tick opens it (one deadline, global_open_wait_ms); nothing is changed. */
 int effects_next_due_ms(void);
 
 

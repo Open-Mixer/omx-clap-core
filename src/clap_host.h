@@ -1227,6 +1227,32 @@ OMX_CLAP_EXPORT int omx_clap_param_number(double value, char *out, size_t size);
  * caller performs it). */
 OMX_CLAP_EXPORT int omx_clap_host_tick(struct omx_clap_instance *in);
 
+/** The control loop's wake (docs/control-loop.md, plugin-hostd#377, 0.40): the one descriptor a host's control thread
+ * waits on beside its command socket, readable while the library has work for the tick (a plugin's request from any
+ * thread, its log, a parameter event or a late thread-pool request from the audio thread) or a descriptor a plugin
+ * registered (posix-fd-support) is ready. Made on the first call, with the waker thread that serves it; a host makes it
+ * before its first instance, so every descriptor a plugin registers joins it. -1 when it cannot be made: the host then
+ * ticks at an interval, as before. A host that never calls it pays nothing: every wake is then a load and a return.
+ * Control thread. */
+OMX_CLAP_EXPORT int omx_clap_host_wake_fd(void);
+
+/** Wake the control loop (0.40): any thread, the audio thread included, real-time safe (omx-rt-gate class `wake`). A
+ * flag exchanged from 0 to 1, and on that step alone one sem_post; a wake while one waits costs one load. Nothing
+ * before omx_clap_host_wake_fd armed it. A host calls it for work of its own (a JACK callback, an xrun). */
+OMX_CLAP_EXPORT void omx_clap_host_wake(void);
+
+/** Take the pending wake (0.40), first thing in the control thread's tick: the flag cleared, then the descriptor read
+ * empty, so a wake made after the call wakes the loop again. Control thread.
+ * @post omx_clap_host_wake_fd's descriptor is readable only for a wake made after this call, or a plugin's ready fd. */
+OMX_CLAP_EXPORT void omx_clap_host_wake_take(void);
+
+/** The wakes the control loop was given since the process started (0.40): one per post, a measurement. Any thread. */
+OMX_CLAP_EXPORT uint64_t omx_clap_host_wake_posts(void);
+
+/** The instance's next deadline (0.40): the milliseconds until its earliest timer (timer-support) is due, rounded up, 0
+ * when one is due now, -1 when it has none. What the control loop's wait is bounded by. Control thread. */
+OMX_CLAP_EXPORT int omx_clap_host_next_due_ms(const struct omx_clap_instance *in);
+
 /** The last log message the tick drained, once: NULL when it was taken already. */
 OMX_CLAP_EXPORT const char *omx_clap_host_log_take(struct omx_clap_instance *in);
 

@@ -60,8 +60,22 @@
 
 /* the state root -s names, before effects_init; NULL for the default ($XDG_STATE_HOME/omx-clap-host) */
 void effects_set_state_root(const char *dir);
+/** The host's start, once, before the first effects_add: the note trace, the CLAP core, the chains, the LV2 adapter, the
+ * windows, the xrun report, and --ump-input=alsa's sequencer client.
+ * PRE: none.
+ * POST: SUCCESS with no chain and no instance; ERR_INSTANCE_INVALID when the CLAP core cannot be configured;
+ * ERR_JACK_CLIENT_CREATION when --ump-input=alsa's sequencer client cannot open. */
 int effects_init(void);
+/** The host's stop: every instance removed, the note trace closed, the UMP input stopped, the windows finished, the
+ * global JACK client closed.
+ * PRE: none.
+ * POST: SUCCESS; no instance, no note trace, no carrier and no global JACK client remain. */
 int effects_finish(void);
+/** add <uri> <instance>: a CLAP plugin (clap:<path>#<id>) or an LV2 plugin (lv2:<uri>, or the URI alone) as `instance`,
+ * its JACK client named `client_name` (effect_<instance> for NULL or "").
+ * PRE: none (a URI of neither form, an invalid or taken instance number are refused with their code).
+ * POST: SUCCESS with the instance live; otherwise an ERR_* code, effects_add_reason() naming its hosting.* code when it
+ * has one. */
 int effects_add(const char *uri, int instance, const char *client_name);
 /* the hosting.* code of the last effects_add that failed with one, "" when it named none */
 const char *effects_add_reason(void);
@@ -84,7 +98,17 @@ int effects_preset_load_reply(int effect_id, const char *location, char *reply, 
 /* preset_show <N> <key | file>: "resp 0 <json>" malloc'd into *reply on SUCCESS (docs/presets.md); a file that is no
  * preset file and a key the plugin does not list answer ERR_HOST_INVALID_PRESET_URI with *reply NULL */
 int effects_preset_show(int effect_id, const char *location, char **reply);
+/** state_save <dir>: each live plugin instance's state into its file under `dir`, an LV2 plugin's files under `dir`
+ * stored relative to it.
+ * PRE: `dir` is not NULL.
+ * POST: `dir` exists and each instance that keeps a state has its file there (an instance that keeps none, no file);
+ * SUCCESS, the last refusal's code, or ERR_HOST_CANT_LOAD_STATE when `dir` cannot be made; the LV2 state folder is none. */
 int effects_state_save(const char *dir);
+/** state_load <dir>: each live plugin instance with a file under `dir` loads it, an LV2 plugin's relative paths resolving
+ * against `dir`.
+ * PRE: `dir` is not NULL.
+ * POST: SUCCESS, or the last refusal's code with each refusing instance and its file named on stderr; an instance with
+ * no file is untouched; the LV2 state folder is none. */
 int effects_state_load(const char *dir);
 int effects_connect(const char *portA, const char *portB);
 int effects_disconnect(const char *portA, const char *portB);
@@ -180,7 +204,13 @@ void effects_show_ui_at_add(int on);
 /* the word --thread-pool takes, qualified, off or on: 1 with *mode set, 0 for any other */
 int effects_thread_pool_word(const char *word, int *mode);
 void effects_set_thread_pool(int mode);
+/* control thread, the socket loop's idle call: the wake taken, then every instance's tick. It runs when there is work, a
+ * wake (omx_clap_host_wake) or a deadline effects_next_due_ms gave, never at an interval (docs/control-loop.md) */
 void effects_idle(void);
+/* control thread, before each wait of the socket loop: the milliseconds until the next deadline the host has work at
+ * (a plugin timer, a monitored output's read, the global client's open or retire, a held xruns line, a relayout or
+ * writes waiting, a plugin window), 0 for now, -1 for none: with none the loop sleeps until a command or a wake */
+int effects_next_due_ms(void);
 
 
 /*

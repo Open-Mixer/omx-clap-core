@@ -31,6 +31,7 @@
 ************************************************************************************************************************
 */
 
+#include <assert.h>
 #include <ctype.h>
 #include <fcntl.h>
 #include <spawn.h>
@@ -98,6 +99,13 @@ _Static_assert(HOST_REMOTE_PAGE_SLOTS == CLAP_REMOTE_CONTROLS_COUNT, "a remote p
 #define MIDI_PORT_NAME          "midi_in"
 /* the bytes of the ring the note verbs fill for the audio thread: 512 messages of up to three bytes, a header each */
 #define NOTE_RING_BYTES         4096u
+/* THE NOTE TRACE (#322, the engine instrument hosting stage 2): with OMX_CLAP_NOTE_TRACE naming a file, every
+ * event a plugin with a note input is handed (a note, a note expression, a MIDI or MIDI 2.0 message) is copied by the
+ * audio thread into the instance's own ring, NOTE_TRACE_RING_BYTES of it, and written to the file by the control thread's
+ * tick, one line each: what a proof reads to know which note id an expression reached. A full ring counts the record
+ * (note_trace_dropped) and never waits. Off when the variable is unset: no ring, no copy, no file. */
+#define NOTE_TRACE_ENV          "OMX_CLAP_NOTE_TRACE"
+#define NOTE_TRACE_RING_BYTES   65536u
 #define MIDI_OUT_PORT_NAME      "midi_out"
 // the note output events one take reads off the library's ring on the audio thread
 #define NOTES_OUT_CHUNK         64u
@@ -208,6 +216,10 @@ typedef struct EFFECT_T {
     jack_port_t *midi_port;
     struct omx_msgring note_ring;           // control thread -> audio thread: the note verbs' MIDI messages
     void *note_ring_buf;                    // its NOTE_RING_BYTES, NULL for a plugin that takes no notes
+    struct omx_msgring trace_ring;          // audio thread -> control thread: the events handed, OMX_CLAP_NOTE_TRACE on
+    void *trace_ring_buf;                   // its NOTE_TRACE_RING_BYTES, NULL with the trace off or no note input
+    uint64_t trace_frames;                  // owner: the audio thread | the frames of the cycles it ran the plugin in
+    _Atomic uint32_t trace_dropped;         // records the full ring had no room for
     struct omx_msgring ump_ring;            // --ump-input=alsa: the sequencer's reader thread -> audio thread, its packets
     void *ump_ring_buf;                     // its UMP_RING_BYTES, NULL with no sequencer port
     int ump_port;                           // the instance's port on the host's sequencer client, while ump_ring_buf is set
@@ -234,6 +246,7 @@ typedef struct EFFECT_T {
     int presets_listed;                     // a preset_list has made the rows: preset_show reads them, never lists again
     uint32_t param_events_dropped;          // the library's count of dropped parameter events, as last seen
     uint32_t abi_said;                      // 1 once the feedback port was told this plugin changed a callee-saved register
+    uint32_t pool_late_seen;                // its thread-pool late count the last tick saw (pool_late_note)
     clap_id *gestures_open;                 // the parameters whose gesture begin went out on the feedback port, no end yet
     uint32_t gestures_open_count, gestures_open_cap;
     _Atomic double rate;                    // the graph's rate: at the add, then at each tick that applied a change
@@ -300,6 +313,7 @@ static void client_started(effect_t *effect);
 static void client_stopping(effect_t *effect);
 static int g_global_retire;     // the global client is closed at the next idle tick, an instance client carrying
 static uint64_t g_started_ms;
+static FILE *g_note_trace;               // OMX_CLAP_NOTE_TRACE's file, NULL with the trace off (note_trace_drain)
 // the xruns JACK reported to this worker, and what of them the feedback port has been told (#371)
 static xrun_report_t g_xruns;
 // the hosting.* code of the last add that failed with one, "" otherwise: the add reply carries it
@@ -321,6 +335,7 @@ static int g_show_ui;                        // -S: every plugin's own window sh
 static int g_thread_pool = EFFECTS_THREAD_POOL_QUALIFIED;  // --thread-pool: which plugins get the thread pool (#395)
 static int g_ump_input = UMP_INPUT_OFF;      // --ump-input: where the instances' notes come from (plugin-hostd#363)
 static uint64_t g_pool_late_seen;             // the pool's late count the last tick added to the xruns
+static int g_pool_late_moved;                 // an instance's late count moved since: the pool is asked (pool_late_note)
 /* the control thread's idle ticks, counted by effects_idle */
 static uint32_t g_idle_ticks;
 /* the chains the chain line declared; a slot whose id is -1 is free (effects_init) */
@@ -720,6 +735,88 @@ static int chain_source(const effect_t *effect)
  * hears, as Zynthian feeds a chain's MIDI to each of its synths. One JACK thread per head, the members on it */
 static __thread void *t_chain_notes;
 
+/* one event of the note trace: the frame from the instance's first traced cycle, and what the plugin is handed */
+struct note_trace_rec
+{
+    uint64_t frame;             // trace_frames at the block's start plus the event's time
+    uint16_t type;              // the CLAP event type
+    int16_t channel, key;       // a note's and an expression's; -1 for a MIDI message
+    int32_t note_id;            // a note's and an expression's id; -1 none
+    int32_t expression;         // an expression's id
+    double value;               // a note's velocity, an expression's value
+    uint32_t words[4];          // a MIDI message's three bytes, or a MIDI 2.0 message's words
+};
+
+/* audio thread, the cycle's events just before the plugin's process(): each copied into the trace ring, a full ring
+ * counted. Pre: effect->trace_ring_buf. No allocation, no lock, no syscall: one bounded loop over the block's notes */
+static void note_trace_block(effect_t *effect, jack_nframes_t nframes)
+{
+    const struct omx_clap_stage *s = &effect->clap->stage;
+    uint32_t i, k;
+
+    for (i = 0; i < s->n_notes; i++)
+    {
+        const union omx_clap_note *e = &s->notes[i];
+        struct note_trace_rec r = { effect->trace_frames + e->header.time, e->header.type, -1, -1, -1, 0, 0.0, { 0, 0, 0, 0 } };
+
+        if (e->header.type == CLAP_EVENT_NOTE_ON || e->header.type == CLAP_EVENT_NOTE_OFF || e->header.type == CLAP_EVENT_NOTE_CHOKE)
+            r.channel = e->note.channel, r.key = e->note.key, r.note_id = e->note.note_id, r.value = e->note.velocity;
+        else if (e->header.type == CLAP_EVENT_NOTE_EXPRESSION)
+            r.channel = e->expr.channel, r.key = e->expr.key, r.note_id = e->expr.note_id, r.expression = e->expr.expression_id,
+            r.value = e->expr.value;
+        else if (e->header.type == CLAP_EVENT_MIDI)
+            for (k = 0; k < 3; k++)
+                r.words[k] = e->midi.data[k];
+        else if (e->header.type == CLAP_EVENT_MIDI2)
+            for (k = 0; k < 4; k++)
+                r.words[k] = e->midi2.data[k];
+        if (omx_msgring_push(&effect->trace_ring, &r, sizeof(r)) != 0)
+            atomic_fetch_add_explicit(&effect->trace_dropped, 1u, memory_order_relaxed);
+    }
+    effect->trace_frames += nframes;
+}
+
+static const char *note_trace_expression(int32_t id)
+{
+    static const char *const names[] = { "volume", "pan", "tuning", "vibrato", "expression", "brightness", "pressure" };
+
+    return id >= 0 && id < (int32_t)(sizeof(names) / sizeof(names[0])) ? names[id] : "?";
+}
+
+/* control thread, the instance's tick: every record the audio thread left, one line each to the trace file, then the
+ * file flushed. Lines: "<instance> <frame> on|off|choke id <id> ch <c> key <k> vel <v>", "<instance> <frame> expr
+ * <name> id <id> ch <c> key <k> value <v>", "<instance> <frame> midi <b0> <b1> <b2>" (hex), "<instance> <frame> midi2
+ * <w0> .. <w3>" (hex); "<instance> dropped <n>" when the ring was full since the last tick */
+static void note_trace_drain(effect_t *effect)
+{
+    const struct note_trace_rec *r;
+    uint32_t size, dropped = atomic_exchange_explicit(&effect->trace_dropped, 0u, memory_order_relaxed);
+
+    while ((r = omx_msgring_peek(&effect->trace_ring, &size)) != NULL)
+    {
+        const unsigned long long f = (unsigned long long)r->frame;
+
+        if (r->type == CLAP_EVENT_NOTE_ON || r->type == CLAP_EVENT_NOTE_OFF || r->type == CLAP_EVENT_NOTE_CHOKE)
+            fprintf(g_note_trace, "%d %llu %s id %d ch %d key %d vel %.6f\n", effect->instance, f,
+                    r->type == CLAP_EVENT_NOTE_ON ? "on" : r->type == CLAP_EVENT_NOTE_OFF ? "off" : "choke", r->note_id,
+                    r->channel, r->key, r->value);
+        else if (r->type == CLAP_EVENT_NOTE_EXPRESSION)
+            fprintf(g_note_trace, "%d %llu expr %s id %d ch %d key %d value %.6f\n", effect->instance, f,
+                    note_trace_expression(r->expression), r->note_id, r->channel, r->key, r->value);
+        else if (r->type == CLAP_EVENT_MIDI)
+            fprintf(g_note_trace, "%d %llu midi %02x %02x %02x\n", effect->instance, f, r->words[0], r->words[1], r->words[2]);
+        else if (r->type == CLAP_EVENT_MIDI2)
+            fprintf(g_note_trace, "%d %llu midi2 %08x %08x %08x %08x\n", effect->instance, f, r->words[0], r->words[1],
+                    r->words[2], r->words[3]);
+        else
+            fprintf(g_note_trace, "%d %llu event %u\n", effect->instance, f, r->type);
+        omx_msgring_pop(&effect->trace_ring);
+    }
+    if (dropped)
+        fprintf(g_note_trace, "%d dropped %u\n", effect->instance, dropped);
+    fflush(g_note_trace);
+}
+
 /* one cycle inside the gate, from `inputs` to `outputs` (the main ports' channels: the JACK buffers of its own client,
  * a chain's blocks for a member and for an instance a member follows): `open` zero when the control thread shut it, and
  * the instance is then not read at all */
@@ -827,6 +924,8 @@ static void process_gated(effect_t *effect, const float *const *inputs, float *c
     if (effect->gain_adjustment)
         runs = atomic_load_explicit(&effect->clap->stage.h.runs, memory_order_relaxed);
     transport_block(effect);
+    if (effect->trace_ring_buf)
+        note_trace_block(effect, nframes);
     omx_clap_host_run_ports(effect->clap, inputs, outputs, nframes);
     for (c = 0; c < effect->aux_out_count; c++)
         if (effect->aux_out_ports[c])
@@ -1227,6 +1326,7 @@ static int buffer_size(jack_nframes_t nframes, void *arg)
         omx_cycle_gate_resize_record(&effect->gate, nframes);
     // a chain's members run at its head's block
     chain_followers_each(effect, nframes);
+    omx_clap_host_wake();       // the tick applies it (resize_apply, chain_members_reconcile)
     return 0;
 }
 
@@ -1247,6 +1347,7 @@ static int sample_rate(jack_nframes_t rate, void *arg)
     if (effect->clap)
         omx_cycle_gate_resize_record(&effect->gate, nframes);
     chain_followers_each(effect, nframes);
+    omx_clap_host_wake();
     return 0;
 }
 
@@ -1328,6 +1429,9 @@ static void instance_free(effect_t *effect)
     free(effect->clap_path);
     free(effect->gestures_open);
     free(effect->note_ring_buf);
+    if (effect->trace_ring_buf && g_note_trace)
+        note_trace_drain(effect);   // what its last cycles were handed, before the ring goes
+    free(effect->trace_ring_buf);
     // the port first: once it is closed the sequencer's reader no longer writes the ring
     if (effect->ump_ring_buf)
         ump_input_port_close(effect->ump_port);
@@ -1768,6 +1872,9 @@ static void clap_idle(effect_t *effect)
     struct omx_clap_instance *clap = effect->clap;
     const int restart = omx_clap_host_tick(clap);
     const char *log = omx_clap_host_log_take(clap);
+
+    if (effect->trace_ring_buf)
+        note_trace_drain(effect);
 
     if (log)
         fprintf(stderr, "%s: %s\n", clap->desc->id, log);
@@ -3127,7 +3234,10 @@ static void configure_lv2(void)
 static int xrun_cb(void *arg)
 {
     if (arg == atomic_load_explicit(&g_carrier, memory_order_acquire))
+    {
         xrun_report_note(&g_xruns);
+        omx_clap_host_wake();   // the xruns line is the tick's to write (xruns_feedback)
+    }
     return 0;
 }
 
@@ -3228,13 +3338,16 @@ static void carrier_idle(void)
 }
 
 // the thread pool's waits past the block (#395) since the last tick: an xrun-class event, added to the xruns count the
-// feedback line carries, and said on stderr; a pool made again starts its count over
+// feedback line carries, and said on stderr; a pool made again starts its count over. The pool is asked only when an
+// instance's own count moved (the tick's walk, g_pool_late_moved), which the audio thread wakes the tick for: never on
+// a tick that has no late request to say (docs/control-loop.md)
 static void pool_late_note(void)
 {
     struct omx_clap_thread_pool_info info;
 
-    if (g_thread_pool == EFFECTS_THREAD_POOL_OFF)
+    if (g_thread_pool == EFFECTS_THREAD_POOL_OFF || !g_pool_late_moved)
         return;
+    g_pool_late_moved = 0;
     omx_clap_host_thread_pool(&info);
     if (info.late < g_pool_late_seen)
         g_pool_late_seen = 0;
@@ -3244,6 +3357,26 @@ static void pool_late_note(void)
             (unsigned long long)(info.late - g_pool_late_seen));
     atomic_fetch_add_explicit(&g_xruns.count, info.late - g_pool_late_seen, memory_order_relaxed);
     g_pool_late_seen = info.late;
+}
+
+/* the tick's walk: an instance's late count moved, so the pool is asked (pool_late_note) */
+static void pool_late_seen(effect_t *effect)
+{
+    const uint32_t late = omx_clap_host_thread_pool_late(effect->clap);
+
+    if (late != effect->pool_late_seen)
+    {
+        effect->pool_late_seen = late;
+        g_pool_late_moved = 1;
+    }
+}
+
+/* the earlier of two deadlines in milliseconds, -1 none */
+static int due_min(int a, int b)
+{
+    if (a < 0)
+        return b;
+    return b < 0 || a < b ? a : b;
 }
 
 // the xruns line, when the count changed and a second has passed since the last one (xrun_report.h)
@@ -3264,6 +3397,10 @@ static void xruns_feedback(void)
 int effects_init(void)
 {
     uint32_t i;
+    const char *trace = getenv(NOTE_TRACE_ENV);
+
+    if (trace && *trace && !(g_note_trace = fopen(trace, "a")))
+        fprintf(stderr, "%s: %s not opened, no note trace\n", NOTE_TRACE_ENV, trace);
 
     if (configure_core() != 0)
     {
@@ -3288,6 +3425,9 @@ int effects_init(void)
 int effects_finish(void)
 {
     effects_remove(REMOVE_ALL);
+    if (g_note_trace)
+        fclose(g_note_trace);
+    g_note_trace = NULL;
     ump_input_stop();
     window_finish();
     atomic_store_explicit(&g_carrier, NULL, memory_order_release);
@@ -3465,6 +3605,12 @@ int effects_add(const char *uri, int instance, const char *client_name)
         }
         effect->note_ring_buf = malloc(NOTE_RING_BYTES);
         if (!effect->note_ring_buf || omx_msgring_init(&effect->note_ring, effect->note_ring_buf, NOTE_RING_BYTES) != 0)
+        {
+            error = ERR_MEMORY_ALLOCATION;
+            goto error;
+        }
+        if (g_note_trace && (!(effect->trace_ring_buf = malloc(NOTE_TRACE_RING_BYTES)) ||
+                             omx_msgring_init(&effect->trace_ring, effect->trace_ring_buf, NOTE_TRACE_RING_BYTES) != 0))
         {
             error = ERR_MEMORY_ALLOCATION;
             goto error;
@@ -4944,9 +5090,12 @@ int effects_state_save(const char *dir)
     char filename[PATH_MAX];
     int i, ret, error = SUCCESS;
 
+    assert(dir != NULL);
     if (access(dir, F_OK) != 0 && mkdir(dir, 0755) != 0)
         return ERR_HOST_CANT_LOAD_STATE;
 
+    // an LV2 plugin's file under the folder is stored relative to it: the folder moved whole keeps its files
+    omx_clap_lv2_state_folder_set(dir);
     LIVE_EACH_INSTANCE(i)
     {
         if ((unsigned)i >= OMX_HOSTED_STAGE_MAX_PLUGIN_INSTANCES)
@@ -4958,6 +5107,7 @@ int effects_state_save(const char *dir)
         else if (ret != SUCCESS)
             error = ret;
     }
+    omx_clap_lv2_state_folder_set(NULL);
     return error;
 }
 
@@ -4966,6 +5116,9 @@ int effects_state_load(const char *dir)
     char filename[PATH_MAX];
     int i, ret, error = SUCCESS;
 
+    assert(dir != NULL);
+    // an LV2 plugin's relative path resolves against the folder it is loaded from, now and at a later restore
+    omx_clap_lv2_state_folder_set(dir);
     LIVE_EACH_INSTANCE(i)
     {
         if ((unsigned)i >= OMX_HOSTED_STAGE_MAX_PLUGIN_INSTANCES)
@@ -4981,6 +5134,7 @@ int effects_state_load(const char *dir)
             error = ret;
         }
     }
+    omx_clap_lv2_state_folder_set(NULL);
     return error;
 }
 
@@ -5283,9 +5437,10 @@ void effects_idle(void)
 {
     int i;
 
+    // the wake that ran this tick is taken first: work made from here on wakes the loop again (docs/control-loop.md)
+    omx_clap_host_wake_take();
     g_idle_ticks++;
     carrier_idle();
-    xruns_feedback();
     // a member's block size its head's callback left to this thread is recorded before the member's tick reads it
     chain_members_reconcile();
     // the live instances, the tool ids among them: a slot walk of all 10000 cost 2.5 % of the worker's CPU idle
@@ -5309,8 +5464,50 @@ void effects_idle(void)
         param_events_notify(effect);
         outputs_notify(effect);
         abi_clobber_notify(effect);
+        pool_late_seen(effect);
     }
+    xruns_feedback();
     window_idle();
+}
+
+/* the deadline of one instance: its plugin's earliest timer; now for a relayout a busy gate left to retry, or writes
+ * the cycles have not taken (omx_clap_host_settle); one host read period while one of its outputs is monitored */
+static int instance_due_ms(const effect_t *effect)
+{
+    const struct omx_clap_instance *clap = effect->clap;
+    int due = omx_clap_host_next_due_ms(clap);
+
+    if (!clap)
+        return -1;
+    if (effect->relayout_pending || (clap->active && omx_clap_queue_pending(&clap->stage.queue) > 0))
+        due = due_min(due, METER_READ_INTERVAL_MS);
+    for (uint32_t k = 0; k < effect->outputs_count; k++)
+        if (effect->outputs[k].monitored)
+            return due_min(due, METER_READ_INTERVAL_MS);
+    return due;
+}
+
+int effects_next_due_ms(void)
+{
+    const jack_client_t *c = atomic_load_explicit(&g_carrier, memory_order_acquire);
+    uint64_t now = now_ms();
+    int64_t xrun;
+    int due = -1, i;
+
+    // the global client's open after GLOBAL_AFTER_MS with no instance, or its retire once an instance client carries
+    if (!c && !g_jack_global_client)
+        due = now - g_started_ms >= GLOBAL_AFTER_MS ? 0 : (int)(GLOBAL_AFTER_MS - (now - g_started_ms));
+    else if (g_global_retire && g_jack_global_client && c && c != g_jack_global_client)
+        due = 0;
+    // a count the one-a-second limit holds back
+    xrun = xrun_report_wait_ms(&g_xruns, now);
+    if (xrun >= 0)
+        due = due_min(due, xrun > INT_MAX ? INT_MAX : (int)xrun);
+    LIVE_EACH_INSTANCE(i)
+        due = due_min(due, instance_due_ms(&g_effects[i]));
+    if (window_open())
+        due = due_min(due, METER_READ_INTERVAL_MS);
+    return due;
 }
 
 void effects_show_ui_at_add(int on)

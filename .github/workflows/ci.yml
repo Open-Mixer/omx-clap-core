@@ -36,7 +36,7 @@ env:
 jobs:
   trigger-gate:
     name: only this workflow runs on a pull request
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +46,7 @@ jobs:
 
   # no Fedora release written into a job: the cells come from check-matrix (rule 11-10, ruling D25)
   fedora-cells:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +58,7 @@ jobs:
   # alone (owner 2026-11-09). release.yml builds on a v* tag; fast-release dispatches this workflow on a release head.
   changes:
     name: what the pull request changes
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       packages: ${{ steps.diff.outputs.packages }}
@@ -73,7 +73,7 @@ jobs:
 
   version:
     name: VERSION agrees with the spec and debian/changelog
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -92,7 +92,7 @@ jobs:
   # holds the spec, debian/control and workflows to its no-ceiling rule; tests/no_floors_check.py (make test) refuses a floor
   deps-render:
     name: no ceilings (deps-render, no deps.txt)
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +100,7 @@ jobs:
   # the Fedora cells the contract, build and two sabotage jobs run, and the rpm job's: check-matrix's answer
   # (Fedora 45 alone: the fc44 builds are dropped; the quick set while a release wave is open, the whole matrix declared here otherwise)
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       rpm: ${{ steps.m.outputs.rpm }}
@@ -138,7 +138,7 @@ jobs:
     needs: checks
     if: needs.checks.outputs.rpm-count != '0'
     name: data/ read back through omx-contract's reader, the committed headers and ts module its render (${{ matrix.cell.image }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -159,8 +159,8 @@ jobs:
           # a pull request into devel, or a dispatch off main (devel, a devel-wave head), builds against the staging channel
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
-          devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
-          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
+          devel-channel: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_BASE || '' }}
       - name: omx-contract
         run: dnf builddep -y --setopt=install_weak_deps=False packaging/omx-clap-host.spec && dnf install -y --setopt=install_weak_deps=False omx-contract
       # an ordinary run builds against the channel: name where each omx package came from, refuse one from staging
@@ -204,7 +204,7 @@ jobs:
 
   docs:
     name: make docs (the public headers are fully documented)
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     # in a container like the other jobs that install packages: apt on the runner host could not resolve the Ubuntu
     # mirrors (2026-11-11, four runs in a row) while the container jobs of the same runs installed theirs
@@ -243,7 +243,7 @@ jobs:
   # lint says (a lint step before make test in the same job skipped the suite on its red, and hid every red behind it)
   lint:
     name: the licence headers and no upward dependency
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -257,7 +257,7 @@ jobs:
     needs: checks
     if: needs.checks.outputs.rpm-count != '0'
     name: build and test (${{ matrix.cell.image }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 70
     strategy:
       fail-fast: false
@@ -284,8 +284,8 @@ jobs:
           # a pull request into devel, or a dispatch off main (devel, a devel-wave head), builds against the staging channel
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
-          devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
-          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
+          devel-channel: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_BASE || '' }}
 
       - uses: actions/checkout@v4
 
@@ -723,7 +723,7 @@ jobs:
     needs: checks
     name: the sabotage of the host's chain guards (${{ matrix.cell.image }})
     if: (github.event_name != 'pull_request') && needs.checks.outputs.rpm-count != '0'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     # the arms run side by side, as many as the runner has processors (CHAIN_SABOTAGE_PARALLEL), each in copies of
     # one build: a few minutes, with room for an arm stopped once at CHAIN_SABOTAGE_ARM_SECONDS and tried again
     timeout-minutes: 20
@@ -752,8 +752,8 @@ jobs:
           # a pull request into devel, or a dispatch off main (devel, a devel-wave head), builds against the staging channel
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
-          devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
-          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
+          devel-channel: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_BASE || '' }}
 
       - uses: actions/checkout@v4
 
@@ -796,7 +796,7 @@ jobs:
     needs: checks
     name: the sabotage of the no-copy LV2 adapter (${{ matrix.cell.image }})
     if: (github.event_name != 'pull_request') && needs.checks.outputs.rpm-count != '0'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -816,8 +816,8 @@ jobs:
           # a pull request into devel, or a dispatch off main (devel, a devel-wave head), builds against the staging channel
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
-          devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
-          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
+          devel-channel: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_BASE || '' }}
 
       - uses: actions/checkout@v4
 
@@ -864,8 +864,8 @@ jobs:
           # a pull request into devel, or a dispatch off main (devel, a devel-wave head), builds against the staging channel
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
-          devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
-          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
+          devel-channel: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_BASE || '' }}
 
       - uses: Open-Mixer/.github/.github/actions/build-rpm@openmixer-v1
 
@@ -880,6 +880,7 @@ jobs:
               /usr/share/man/man1/omx-clap-host.1.gz /usr/share/man/man1/omx-clap-scan.1.gz \
               /usr/share/omx-clap-host/omx-clap-scan.schema.json \
               /usr/lib/udev/rules.d/60-omx-clap-host.rules \
+              "$(rpm --eval %{_libdir})/lv2/omx-lv2-supplements.lv2/manifest.ttl" \
               /usr/share/doc/omx-clap-host/README.md /usr/share/licenses/omx-clap-host/COPYING | sort > expected.txt
             diff -u expected.txt files.txt
             rpm -qp --requires "$rpm" | tee requires.txt
@@ -917,7 +918,7 @@ jobs:
               /usr/share/omx-clap/fixtures/omx-worker-gain.lv2/omx-worker-gain.ttl \
               /usr/share/omx-clap/fixtures/lv2_fault.c /usr/share/omx-clap/fixtures/lv2_fault.h \
               /usr/share/omx-clap/fixtures/omx-fault.lv2/manifest.ttl /usr/share/omx-clap/fixtures/omx-fault.lv2/omx-fault.ttl \
-              /usr/share/omx-clap/rt-gate/graphs/clap_chain.ci /usr/share/omx-clap/rt-gate/graphs/clap_host.ci /usr/share/omx-clap/rt-gate/graphs/idle_hold.ci \
+              /usr/share/omx-clap/rt-gate/graphs/clap_chain.ci /usr/share/omx-clap/rt-gate/graphs/clap_host.ci /usr/share/omx-clap/rt-gate/graphs/fault_trap.ci /usr/share/omx-clap/rt-gate/graphs/idle_hold.ci \
               /usr/share/omx-clap/rt-gate/graphs/lv2_clap.ci /usr/share/omx-clap/rt-gate/graphs/lv2_features.ci /usr/share/omx-clap/rt-gate/graphs/lv2_instance.ci \
               /usr/share/omx-clap/rt-gate/graphs/lv2_rtmempool.ci /usr/share/omx-clap/rt-gate/graphs/lv2_world.ci /usr/share/omx-clap/rt-gate/graphs/thread_pool.ci \
               /usr/share/licenses/omx-clap-devel/COPYING /usr/share/doc/omx-clap-devel/README.md | sort > expected.txt
@@ -1151,8 +1152,8 @@ jobs:
           # a pull request into devel, or a dispatch off main (devel, a devel-wave head), builds against the staging channel
           staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
           # a pull request into devel in a wave reads that wave's devel channel above staging (Open-Mixer/.github#329)
-          devel-channel: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_CHANNEL || '' }}
-          devel-base: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && vars.OMX_DEVEL_BASE || '' }}
+          devel-channel: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_BASE || '' }}
 
       - uses: Open-Mixer/.github/.github/actions/build-deb@openmixer-v1
 
@@ -1357,6 +1358,43 @@ jobs:
       staging: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
       channel-level: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_CHANNEL || '' }}
 
+  # the contract ratchet: every exported function this pull request touches states its PRE and POST and checks its PRE
+  # (make contract-ratchet; omx-contract's omx-contract-ratchet, from the channel, never a copy here), judged against the
+  # pull request's base
+  contract-ratchet:
+    if: github.event_name == 'pull_request'
+    name: every touched function carries its contract (make contract-ratchet)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: fedora:45  # tool image: one run of omx-contract's ratchet over the diff; not a release cell
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install the tools
+        run: dnf install -y --setopt=tsflags=nodocs --setopt=install_weak_deps=False make git nodejs26 python3 dnf5-plugins
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The checkout is a git directory this job may read
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Add the OpenMixer repository
+        uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1
+        with:
+          # a pull request into devel reads that wave's devel channel and its base above staging
+          devel-channel: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') && vars.OMX_DEVEL_BASE || '' }}
+
+      - name: make contract-ratchet
+        run: |
+          set -euo pipefail
+          dnf install -y --setopt=tsflags=nodocs --setopt=install_weak_deps=False omx-contract omx-contract-devel pkgconf-pkg-config
+          git fetch --no-tags origin "${{ github.base_ref }}"
+          make contract-ratchet CONTRACT_BASE="origin/${{ github.base_ref }}"
 
   pr-fixes-issue:
     if: github.event_name == 'pull_request'

@@ -116,6 +116,18 @@ static inline void omx_abi_guard_block(struct omx_abi_guard *g)
     atomic_fetch_add_explicit(&g->block, 1, memory_order_relaxed);
 }
 
+/* the control loop's wake (clap_host.h, docs/control-loop.md), named weakly: the LV2 adapter's archive and a program
+ * that links the guard without the core have none, and their first clobber is read by whoever asks, as before. The unit
+ * that defines it (src/control_wake.c) names it strongly, so its definition is not made weak. Default visibility either
+ * way: a hidden weak reference in the adapter's archive would bind to nothing in the program that links the core */
+#if defined(OMX_CLAP_WAKE_UNIT)
+extern void omx_clap_host_wake(void) __attribute__((visibility("default")));
+#define OMX_ABI_GUARD_WAKE() omx_clap_host_wake()
+#else
+extern void omx_clap_host_wake(void) __attribute__((weak, visibility("default")));
+#define OMX_ABI_GUARD_WAKE() do { if (omx_clap_host_wake) omx_clap_host_wake(); } while (0)
+#endif
+
 /* the guard's note of a call that changed `mask` */
 static inline void omx_abi_guard_note(struct omx_abi_guard *g, const char *call, uint32_t mask)
 {
@@ -130,6 +142,8 @@ static inline void omx_abi_guard_note(struct omx_abi_guard *g, const char *call,
         g->first_call = call;
         g->first_block = atomic_load_explicit(&g->block, memory_order_relaxed);
         atomic_store_explicit(&g->first_mask, mask, memory_order_release);
+        // the record is the host's to say (abi_clobber_notify): its tick is woken for it, once
+        OMX_ABI_GUARD_WAKE();
     }
 }
 

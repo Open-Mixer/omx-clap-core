@@ -29,6 +29,7 @@
 #include "../src/clap_host.c"
 #include "../src/idle_hold.c"
 #include "../src/thread_pool.c"
+#include "../src/control_wake.c"
 
 #define FAKE_PASSTHROUGH "org.omx-clap-host.test.passthrough"
 

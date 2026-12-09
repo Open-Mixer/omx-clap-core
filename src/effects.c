@@ -246,6 +246,7 @@ typedef struct EFFECT_T {
     int presets_listed;                     // a preset_list has made the rows: preset_show reads them, never lists again
     uint32_t param_events_dropped;          // the library's count of dropped parameter events, as last seen
     uint32_t abi_said;                      // 1 once the feedback port was told this plugin changed a callee-saved register
+    uint32_t pool_late_seen;                // its thread-pool late count the last tick saw (pool_late_note)
     clap_id *gestures_open;                 // the parameters whose gesture begin went out on the feedback port, no end yet
     uint32_t gestures_open_count, gestures_open_cap;
     _Atomic double rate;                    // the graph's rate: at the add, then at each tick that applied a change
@@ -334,6 +335,7 @@ static int g_show_ui;                        // -S: every plugin's own window sh
 static int g_thread_pool = EFFECTS_THREAD_POOL_QUALIFIED;  // --thread-pool: which plugins get the thread pool (#395)
 static int g_ump_input = UMP_INPUT_OFF;      // --ump-input: where the instances' notes come from (plugin-hostd#363)
 static uint64_t g_pool_late_seen;             // the pool's late count the last tick added to the xruns
+static int g_pool_late_moved;                 // an instance's late count moved since: the pool is asked (pool_late_note)
 /* the control thread's idle ticks, counted by effects_idle */
 static uint32_t g_idle_ticks;
 /* the chains the chain line declared; a slot whose id is -1 is free (effects_init) */
@@ -1324,6 +1326,7 @@ static int buffer_size(jack_nframes_t nframes, void *arg)
         omx_cycle_gate_resize_record(&effect->gate, nframes);
     // a chain's members run at its head's block
     chain_followers_each(effect, nframes);
+    omx_clap_host_wake();       // the tick applies it (resize_apply, chain_members_reconcile)
     return 0;
 }
 
@@ -1344,6 +1347,7 @@ static int sample_rate(jack_nframes_t rate, void *arg)
     if (effect->clap)
         omx_cycle_gate_resize_record(&effect->gate, nframes);
     chain_followers_each(effect, nframes);
+    omx_clap_host_wake();
     return 0;
 }
 
@@ -3230,7 +3234,10 @@ static void configure_lv2(void)
 static int xrun_cb(void *arg)
 {
     if (arg == atomic_load_explicit(&g_carrier, memory_order_acquire))
+    {
         xrun_report_note(&g_xruns);
+        omx_clap_host_wake();   // the xruns line is the tick's to write (xruns_feedback)
+    }
     return 0;
 }
 
@@ -3331,13 +3338,16 @@ static void carrier_idle(void)
 }
 
 // the thread pool's waits past the block (#395) since the last tick: an xrun-class event, added to the xruns count the
-// feedback line carries, and said on stderr; a pool made again starts its count over
+// feedback line carries, and said on stderr; a pool made again starts its count over. The pool is asked only when an
+// instance's own count moved (the tick's walk, g_pool_late_moved), which the audio thread wakes the tick for: never on
+// a tick that has no late request to say (docs/control-loop.md)
 static void pool_late_note(void)
 {
     struct omx_clap_thread_pool_info info;
 
-    if (g_thread_pool == EFFECTS_THREAD_POOL_OFF)
+    if (g_thread_pool == EFFECTS_THREAD_POOL_OFF || !g_pool_late_moved)
         return;
+    g_pool_late_moved = 0;
     omx_clap_host_thread_pool(&info);
     if (info.late < g_pool_late_seen)
         g_pool_late_seen = 0;
@@ -3347,6 +3357,26 @@ static void pool_late_note(void)
             (unsigned long long)(info.late - g_pool_late_seen));
     atomic_fetch_add_explicit(&g_xruns.count, info.late - g_pool_late_seen, memory_order_relaxed);
     g_pool_late_seen = info.late;
+}
+
+/* the tick's walk: an instance's late count moved, so the pool is asked (pool_late_note) */
+static void pool_late_seen(effect_t *effect)
+{
+    const uint32_t late = omx_clap_host_thread_pool_late(effect->clap);
+
+    if (late != effect->pool_late_seen)
+    {
+        effect->pool_late_seen = late;
+        g_pool_late_moved = 1;
+    }
+}
+
+/* the earlier of two deadlines in milliseconds, -1 none */
+static int due_min(int a, int b)
+{
+    if (a < 0)
+        return b;
+    return b < 0 || a < b ? a : b;
 }
 
 // the xruns line, when the count changed and a second has passed since the last one (xrun_report.h)
@@ -5407,9 +5437,10 @@ void effects_idle(void)
 {
     int i;
 
+    // the wake that ran this tick is taken first: work made from here on wakes the loop again (docs/control-loop.md)
+    omx_clap_host_wake_take();
     g_idle_ticks++;
     carrier_idle();
-    xruns_feedback();
     // a member's block size its head's callback left to this thread is recorded before the member's tick reads it
     chain_members_reconcile();
     // the live instances, the tool ids among them: a slot walk of all 10000 cost 2.5 % of the worker's CPU idle
@@ -5433,8 +5464,50 @@ void effects_idle(void)
         param_events_notify(effect);
         outputs_notify(effect);
         abi_clobber_notify(effect);
+        pool_late_seen(effect);
     }
+    xruns_feedback();
     window_idle();
+}
+
+/* the deadline of one instance: its plugin's earliest timer; now for a relayout a busy gate left to retry, or writes
+ * the cycles have not taken (omx_clap_host_settle); one host read period while one of its outputs is monitored */
+static int instance_due_ms(const effect_t *effect)
+{
+    const struct omx_clap_instance *clap = effect->clap;
+    int due = omx_clap_host_next_due_ms(clap);
+
+    if (!clap)
+        return -1;
+    if (effect->relayout_pending || (clap->active && omx_clap_queue_pending(&clap->stage.queue) > 0))
+        due = due_min(due, METER_READ_INTERVAL_MS);
+    for (uint32_t k = 0; k < effect->outputs_count; k++)
+        if (effect->outputs[k].monitored)
+            return due_min(due, METER_READ_INTERVAL_MS);
+    return due;
+}
+
+int effects_next_due_ms(void)
+{
+    const jack_client_t *c = atomic_load_explicit(&g_carrier, memory_order_acquire);
+    uint64_t now = now_ms();
+    int64_t xrun;
+    int due = -1, i;
+
+    // the global client's open after GLOBAL_AFTER_MS with no instance, or its retire once an instance client carries
+    if (!c && !g_jack_global_client)
+        due = now - g_started_ms >= GLOBAL_AFTER_MS ? 0 : (int)(GLOBAL_AFTER_MS - (now - g_started_ms));
+    else if (g_global_retire && g_jack_global_client && c && c != g_jack_global_client)
+        due = 0;
+    // a count the one-a-second limit holds back
+    xrun = xrun_report_wait_ms(&g_xruns, now);
+    if (xrun >= 0)
+        due = due_min(due, xrun > INT_MAX ? INT_MAX : (int)xrun);
+    LIVE_EACH_INSTANCE(i)
+        due = due_min(due, instance_due_ms(&g_effects[i]));
+    if (window_open())
+        due = due_min(due, METER_READ_INTERVAL_MS);
+    return due;
 }
 
 void effects_show_ui_at_add(int on)

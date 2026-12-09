@@ -930,7 +930,7 @@ jobs:
               /usr/share/omx-clap/fixtures/omx-worker-gain.lv2/omx-worker-gain.ttl \
               /usr/share/omx-clap/fixtures/lv2_fault.c /usr/share/omx-clap/fixtures/lv2_fault.h \
               /usr/share/omx-clap/fixtures/omx-fault.lv2/manifest.ttl /usr/share/omx-clap/fixtures/omx-fault.lv2/omx-fault.ttl \
-              /usr/share/omx-clap/rt-gate/graphs/clap_chain.ci /usr/share/omx-clap/rt-gate/graphs/clap_host.ci /usr/share/omx-clap/rt-gate/graphs/fault_trap.ci /usr/share/omx-clap/rt-gate/graphs/idle_hold.ci \
+              /usr/share/omx-clap/rt-gate/graphs/clap_chain.ci /usr/share/omx-clap/rt-gate/graphs/clap_host.ci /usr/share/omx-clap/rt-gate/graphs/control_wake.ci /usr/share/omx-clap/rt-gate/graphs/fault_trap.ci /usr/share/omx-clap/rt-gate/graphs/idle_hold.ci \
               /usr/share/omx-clap/rt-gate/graphs/lv2_clap.ci /usr/share/omx-clap/rt-gate/graphs/lv2_features.ci /usr/share/omx-clap/rt-gate/graphs/lv2_instance.ci \
               /usr/share/omx-clap/rt-gate/graphs/lv2_rtmempool.ci /usr/share/omx-clap/rt-gate/graphs/lv2_world.ci /usr/share/omx-clap/rt-gate/graphs/thread_pool.ci \
               /usr/share/licenses/omx-clap-devel/COPYING /usr/share/doc/omx-clap-devel/README.md | sort > expected.txt

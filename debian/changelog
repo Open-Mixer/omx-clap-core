@@ -1,3 +1,13 @@
+omx-clap-host (0.39.1) unstable; urgency=medium
+
+  * libomx-clap-dev depends on libssl-dev and omx-clap-devel requires
+    pkgconfig(libcrypto): omx-clap.pc lists libcrypto in Requires.private, so a
+    machine with the development package alone could not resolve it (#347).
+    tests/pc_requires_deps.py checks that every module a shipped .pc requires
+    is a dependency of its package.
+
+ -- Pau Aliagas <linuxnow@gmail.com>  Thu, 10 Dec 2026 01:30:00 +0100
+
 omx-clap-host (0.39.0) unstable; urgency=medium
 
   * Wave devel-wave-2026-12-07-n36, one train: Open-Mixer/omx-clap-core #262

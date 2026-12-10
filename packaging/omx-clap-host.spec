@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 Name: omx-clap-host
-Version:        0.39.0
+Version:        0.39.1
 Release: %{?omx_build}%{!?omx_build:1}%{?dist}
 License: GPL-3.0-or-later
 Summary: Use CLAP and LV2 plugins on a JACK or PipeWire rig, driven like mod-host
@@ -115,6 +115,8 @@ Requires: omx-contract-devel
 # omxdomain/panel_codes.h, which omx_clap_ext.h includes
 Requires: omx-panel-contract
 Requires: omx-clap-contract = %{version}-%{release}
+# omx-clap.pc lists libcrypto in Requires.private: pkg-config resolves it for every program that builds on this package
+Requires: pkgconfig(libcrypto)
 Requires: pkgconfig
 
 %description -n omx-clap-devel
@@ -321,6 +323,11 @@ the English source sentence.
 # END langpacks
 
 %changelog
+* Thu Dec 10 2026 Pau Aliagas <linuxnow@gmail.com> - 0.39.1-1
+- omx-clap-devel requires pkgconfig(libcrypto) and libomx-clap-dev depends on
+  libssl-dev: omx-clap.pc lists libcrypto in Requires.private (#347).
+  tests/pc_requires_deps.py checks every module a shipped .pc requires.
+
 * Wed Dec 09 2026 Pau Aliagas <linuxnow@gmail.com> - 0.39.0-1
 - Wave devel-wave-2026-12-07-n36, one train: Open-Mixer/omx-clap-core #262
   #325

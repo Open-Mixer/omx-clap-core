@@ -114,8 +114,9 @@ void omx_clap_lv2_state_folder_set(const char *dir);
  * `<name>/relative/path`, and a restore resolves the token against the root's directory as it is then, so a moved data
  * root gives the plugin the same file. Declared once, by whoever starts the host (omx-clap-host: OMX_CLAP_PATH_ROOTS),
  * never per plugin; `n` 0 clears them.
- * PRE: each name not empty, with no '<', '>' or line break; each directory absolute.
- * POST: 0 and the roots are these, or -1 with `why` lv2.path-roots.invalid and the roots unchanged. */
+ * PRE: `n` is 0, or `names` and `dirs` each hold `n` entries.
+ * POST: 0 and the roots are these; or -1 with `why` lv2.path-roots.invalid and the roots unchanged, for a name that is
+ * empty or holds '<', '>' or a line break, or a directory that is not absolute. */
 int omx_clap_lv2_path_roots(uint32_t n, const char *const *names, const char *const *dirs, char why[OMX_CLAP_LV2_WHY_MAX]);
 
 /* [main-thread] The CLAP parameter that is the numeric patch:writable property `uri` of a plugin this adapter created (an

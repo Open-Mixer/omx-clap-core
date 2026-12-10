@@ -713,8 +713,8 @@ void lv2_core_state_folder_set(const char *dir);
  * a restore resolves a token against the directory its root names at that time, so a moved data root, or a USB stick
  * mounted under another label, gives the plugin the same file (lv2-as-clap-adapter spec §6.5, owner 2026-12-10). A token
  * of a root not declared is no path the map knows: it is resolved as any relative path, and names no file. 0 clears.
- * PRE: every name and directory as above.
- * POST: 0 and the roots are these, or -1 and the roots are unchanged (a bad name or directory, or no memory). */
+ * PRE: `n` is 0, or `names` and `dirs` each hold `n` entries.
+ * POST: 0 and the roots are these; or -1 and the roots unchanged, for a name or directory not as above, or no memory. */
 int lv2_core_path_roots_set(uint32_t n, const char *const *names, const char *const *dirs);
 
 /** [main] The instance's state as LV2 Turtle, lilv's own format, malloc'd for the caller to free. NULL before the first

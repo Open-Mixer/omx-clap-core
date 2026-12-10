@@ -1473,8 +1473,9 @@ int lv2_core_path_roots_set(uint32_t n, const char *const *names, const char *co
     char real[PATH_MAX];
     uint32_t i;
 
+    assert(n == 0 || (names && dirs));
     for (i = 0; i < n; i++)
-        if (!names || !dirs || !root_name_ok(names[i]) || !dirs[i] || dirs[i][0] != '/')
+        if (!root_name_ok(names[i]) || !dirs[i] || dirs[i][0] != '/')
             return -1;
     if (n)
     {

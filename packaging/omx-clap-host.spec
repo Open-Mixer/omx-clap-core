@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 Name: omx-clap-host
-Version:        0.39.1
+Version:        0.40.0
 Release: %{?omx_build}%{!?omx_build:1}%{?dist}
 License: GPL-3.0-or-later
 Summary: Use CLAP and LV2 plugins on a JACK or PipeWire rig, driven like mod-host
@@ -323,6 +323,12 @@ the English source sentence.
 # END langpacks
 
 %changelog
+* Thu Dec 10 2026 Pau Aliagas <linuxnow@gmail.com> - 0.40.0-1
+- omx-clap-scan and the LV2 locate keep no default search list: both read
+  plugin-hostd-protocol's declared one (its domain search-paths, through
+  search_paths.h), so a plugin in a multiarch LV2 folder or /usr/local/lib/clap is
+  found by the host's own default search as plugin-hostd finds it (CSD-02).
+
 * Thu Dec 10 2026 Pau Aliagas <linuxnow@gmail.com> - 0.39.1-1
 - omx-clap-devel requires pkgconfig(libcrypto) and libomx-clap-dev depends on
   libssl-dev: omx-clap.pc lists libcrypto in Requires.private (#347).

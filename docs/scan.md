@@ -8,8 +8,8 @@ id, its parameters, its ports or its presets reads this document and does not lo
 crashes takes down the scanner's child process for that one file and nothing else. The text listing (no `--json`) is the
 same data for a person; this page is about the JSON.
 
-- Run it as `omx-clap-scan --json file.clap` or `omx-clap-scan --json /usr/lib64/clap`; with no path it reads
-  `CLAP_PATH`, then `~/.clap`, `/usr/lib64/clap` and `/usr/lib/clap`.
+- Run it as `omx-clap-scan --json file.clap` or `omx-clap-scan --json /usr/lib/clap`; with no path it reads
+  `CLAP_PATH`, then the default list plugin-hostd-protocol declares (its domain `search-paths`: `~/.clap`, `/usr/lib/clap`, and the folders distributions install CLAP plugins in).
 - Stdout is one JSON document. A diagnostic goes to stderr, never into the document.
 - The exit status is 0 when at least one path could be read, 1 when none could, 2 for a bad command line. A file that
   gave no listing is not an exit status: it is an entry in the document with a `code` (below).

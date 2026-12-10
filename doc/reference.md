@@ -660,8 +660,8 @@ LV2 plugins
 
 An LV2 plugin is added by its URI, after `lv2:` or alone as mod-host takes it
 (anything that is not `clap:` and reads as an absolute URI). The host finds its
-bundle on `LV2_PATH` (unset: `~/.lv2`, `/usr/local/lib64/lv2`,
-`/usr/local/lib/lv2`, `/usr/lib64/lv2`, `/usr/lib/lv2`), each directory in
+bundle on `LV2_PATH` (unset: the default list plugin-hostd-protocol
+declares, its domain `search-paths`, `~/.lv2` first), each directory in
 order and the bundles in each in name order: the first bundle whose
 `manifest.ttl` names the URI, whole (`<uri>`) or as a prefixed name of a prefix
 it declares, and whose plugin list holds it. A manifest that spells the URI
@@ -979,7 +979,7 @@ failure with the code `bundle`. `omx_clap_host_bundle_object` is the reader,
 and `omx_clap_host_open` given a directory opens through the same function:
 its one `.clap` file, else its one `.so`, and refuses a directory holding
 several of either. With no path given the search path is `CLAP_PATH`, then
-`~/.clap`, `/usr/lib64/clap` and `/usr/lib/clap`. For each plugin of each factory it prints the descriptor
+the default list plugin-hostd-protocol declares (its domain `search-paths`). For each plugin of each factory it prints the descriptor
 (id, name, vendor, version, description, url, features) and, from an
 instance that is initialised, read and destroyed without being activated:
 

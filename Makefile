@@ -756,9 +756,17 @@ test-no-floors:
 test-install-contract-probe:
 	sh tests/install-contract-probe.sh
 
-test: test-no-backcompat test-bench-jalv-cwd
+# no default plugin search list of our own: src/scan.c and src/lv2_locate.c read plugin-hostd-protocol's declared one (CSD-02);
+# the ratchet holds it, its self-test plants a list and expects red
+PROTOCOL_INCLUDE_DIR = $(firstword $(patsubst -I%,%,$(filter -I%,$(PROTOCOL_CFLAGS))))
+.PHONY: test-search-paths-once
+test-search-paths-once:
+	python3 tests/search_paths_once.py --self-test $(PROTOCOL_INCLUDE_DIR)
+	python3 tests/search_paths_once.py $(PROTOCOL_INCLUDE_DIR)
+
+test: test-no-backcompat test-bench-jalv-cwd test-search-paths-once
 test: test-no-upward-deps test-no-floors test-install-contract-probe test-no-hostd-build-dep test-dev-so-runtime-dep test-pc-range-parity test-identity-align
-test-fake: test-clap-inventory
+test-fake: test-clap-inventory test-search-paths-once
 test-fake: test-no-upward-deps test-no-floors test-install-contract-probe test-no-hostd-build-dep test-dev-so-runtime-dep test-pc-range-parity test-identity-align
 test-fake: test-no-backcompat
 test-fake: test-hosted-clamp test-codes test-scan-json tests/clap_state_busy_test tests/fake_state.clap tests/clap_host_test tests/idle_hold_test tests/fake.clap tests/fake_synth.clap tests/fake_mover.clap tests/fault-17.clap test-scan-fake test-core test-stage test-msgring test-transport test-raw test-quiet-death test-xrun-report test-lv2-locate test-param-contract test-preset-file test-host-transport test-chain tests/clap_ext_test tests/fake_ext.clap tests/clap_unoffered_test tests/resource_hints_test tests/fake_panel.clap test-thread-pool test-panel-words
@@ -1075,7 +1083,7 @@ test-lv2-locate: tests/lv2_locate_test tests/param_contract_test
 	./tests/lv2_locate_test
 
 tests/lv2_locate_test: tests/lv2_locate_test.c src/lv2_locate.c src/lv2_locate.h tests/test_util.h
-	$(CC) -Isrc $(CFLAGS) -Werror -o $@ tests/lv2_locate_test.c src/lv2_locate.c -lm
+	$(CC) -Isrc $(PROTOCOL_CFLAGS) $(CFLAGS) -Werror -o $@ tests/lv2_locate_test.c src/lv2_locate.c -lm
 
 # org.openmixer.panel-description/1 as src/omx_clap_ext.h declares it: omx-clap owns the layout, so
 # tests/panel_abi_test.c pins the size and every member's offset itself. omx-plugins holds its copy to this tree's

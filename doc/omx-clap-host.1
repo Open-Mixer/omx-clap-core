@@ -479,8 +479,9 @@ an unset or relative value is
 .B LV2_PATH
 The directories searched for the bundle of an LV2 plugin, separated by
 .BR : ;
-unset, ~/.lv2, /usr/local/lib64/lv2, /usr/local/lib/lv2, /usr/lib64/lv2 and
-/usr/lib/lv2.
+unset, the default list plugin-hostd-protocol declares (its domain
+.IR search-paths ,
+~/.lv2 first).
 .TP
 .B WAYLAND_DISPLAY
 The compositor a plugin's own window goes on first, when the plugin offers a

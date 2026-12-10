@@ -78,6 +78,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2185,6 +2186,16 @@ static int32_t text_of_uri(const struct shim *s, const char *uri)
 void omx_clap_lv2_state_folder_set(const char *dir)
 {
     lv2_core_state_folder_set(dir);
+}
+
+int omx_clap_lv2_path_roots(uint32_t n, const char *const *names, const char *const *dirs, char why[OMX_CLAP_LV2_WHY_MAX])
+{
+    assert(n == 0 || (names && dirs));
+    if (lv2_core_path_roots_set(n, names, dirs) == 0)
+        return 0;
+    if (why)
+        snprintf(why, OMX_CLAP_LV2_WHY_MAX, "lv2.path-roots.invalid");
+    return -1;
 }
 
 bool omx_clap_lv2_patch_param_id(const clap_plugin_t *plugin, const char *uri, clap_id *id)

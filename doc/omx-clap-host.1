@@ -499,6 +499,23 @@ supervisor can start it again. Set this to
 .B 1
 to keep the core dumps, for a crash to debug.
 .TP
+.B OMX_CLAP_PATH_ROOTS
+The data roots an LV2 plugin's state names a file by, one root a line,
+.IR <name>=<absolute directory> .
+A state saved into a folder stores a file under that folder relative to it,
+a file under a root as
+.IR <name>/<path> ,
+the deepest root that holds it, and any other file by its absolute path; a
+load resolves
+.I <name>/<path>
+under the directory the root names at the load, so a moved data directory, or
+a USB stick mounted under another label, gives the plugin the same file. A
+Zynthian declares its own (zynthian-ui's zynthian_portable_path.py);
+a worker plugin-hostd starts inherits the daemon's environment. A list that
+does not read is said on stderr, and no root is declared. A CLAP plugin's
+state is its own bytes, which the host cannot read: its paths stay as the
+plugin wrote them.
+.TP
 .B OMX_CLAP_NOTE_TRACE
 A file the host appends the note trace to: every event a plugin with a note
 input is handed (a note, a note expression, a MIDI or MIDI 2.0 message), one

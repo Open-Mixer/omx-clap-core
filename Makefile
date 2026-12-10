@@ -951,6 +951,21 @@ test-properties-sabotage: tests/clap_properties_test.c tests/clap_properties_tes
 	    build/props-sab-folderload/lv2_instance.c $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 	! ./build/props-sab-folderload/test $(abspath build/lv2) > build/props-sab-folderload/log 2>&1
 	grep -q '^FAIL portable: the moved state plays at -12.00 dB' build/props-sab-folderload/log
+	@# the data roots (spec §6.5, owner 2026-12-10): a save that finds no root stores the sample under it absolute; a
+	@# restore that resolves no token hands the plugin a path that names no file
+	mkdir -p build/props-sab-rootsave build/props-sab-rootload
+	sed -e 's|^    for (i = 0; absolute && i < g_n_roots; i++)$$|    for (i = 0; 0 \&\& absolute \&\& i < g_n_roots; i++)|' lv2/core/lv2_instance.c > build/props-sab-rootsave/lv2_instance.c
+	! cmp -s lv2/core/lv2_instance.c build/props-sab-rootsave/lv2_instance.c
+	$(PROPS_SAB_CC) -Ilv2/core -o build/props-sab-rootsave/test $< $(CORE_SRC) $(filter-out lv2/core/lv2_instance.c,$(LV2_CORE_SRC)) \
+	    build/props-sab-rootsave/lv2_instance.c $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
+	! ./build/props-sab-rootsave/test $(abspath build/lv2) > build/props-sab-rootsave/log 2>&1
+	grep -q '^FAIL rooted: the state names the file by its root.s token' build/props-sab-rootsave/log
+	sed -e 's|^    if ((out = root_resolve(abstract)))$$|    if ((out = NULL) \&\& root_resolve(abstract))|' lv2/core/lv2_instance.c > build/props-sab-rootload/lv2_instance.c
+	! cmp -s lv2/core/lv2_instance.c build/props-sab-rootload/lv2_instance.c
+	$(PROPS_SAB_CC) -Ilv2/core -o build/props-sab-rootload/test $< $(CORE_SRC) $(filter-out lv2/core/lv2_instance.c,$(LV2_CORE_SRC)) \
+	    build/props-sab-rootload/lv2_instance.c $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
+	! ./build/props-sab-rootload/test $(abspath build/lv2) > build/props-sab-rootload/log 2>&1
+	grep -q '^FAIL rooted: the state plays at -12.00 dB under the moved root' build/props-sab-rootload/log
 	@# plugin-hostd#396: a report read only from a patch:Set or patch:Put; a patch output only one that lists patch:Message
 	@# alone; no patch:Get of an asked property. Each leaves the #asked twin's value the host's write or never the plugin's
 	mkdir -p build/props-sab-verb build/props-sab-only build/props-sab-ask
@@ -974,7 +989,7 @@ test-properties-sabotage: tests/clap_properties_test.c tests/clap_properties_tes
 	    $(LV2_CLAP_SRC) $(CRYPTO_LIBS) src/abi_guard.S -ldl -lpthread -lm
 	! ./build/props-sab-ask/test $(abspath build/lv2) > build/props-sab-ask/log 2>&1
 	grep -q '^FAIL asked: once read, the plugin answers the path' build/props-sab-ask/log
-	@echo "properties sabotage: the dropped set, the silent registry, the path kept without mapPath, the report read from patch:Set alone, the patch output that lists patch:Message alone, the unasked property, the save with no folder map and the restore with no folder each red"
+	@echo "properties sabotage: the dropped set, the silent registry, the path kept without mapPath, the report read from patch:Set alone, the patch output that lists patch:Message alone, the unasked property, the save with no folder map, the restore with no folder, the save that finds no data root and the restore that resolves no root token each red"
 
 tests/lv2_restart_race_tsan: tests/lv2_restart_race_test.c $(CORE_SRC) $(CORE_HEADERS) $(LV2_CORE_SRC) $(LV2_CLAP_SRC) $(LV2_HEADERS)
 	$(CC) -Isrc -Ilv2/core -Ilv2/clap $(LV2_CFLAGS) $(CLAP_CFLAGS) $(DSP_CFLAGS) $(PIN_CFLAGS) -O1 -g -std=gnu99 -D_GNU_SOURCE -pthread -Wall -Wextra -Werror \

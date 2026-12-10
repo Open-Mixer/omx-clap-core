@@ -1360,28 +1360,174 @@ static int options_tell(struct lv2_instance *in, double rate, uint32_t min_frame
     return 0;
 }
 
-/* `absolute` relative to `root` when it is under it, else whole: malloc'd, NULL for no path. The one abstraction both
- * maps use, the instance's (the state root) and a state's (its folder) */
+/* the data roots the host declared (lv2_core_path_roots_set): a path under one is stored as the root's token,
+ * `<name>/relative/path`, and a token is resolved against the root's directory as it is at the restore, so a sample in
+ * a data directory that moved, or on a USB stick mounted under another label, is found again (lv2-as-clap-adapter
+ * spec §6.5, owner 2026-12-10; the scheme of zynthian-ui's zynthian_portable_path.py). Deepest first; main thread only */
+struct data_root
+{
+    char *name;
+    char *dir;      // as the host named it, without a trailing '/'
+    char *real;     // its real path when it resolves, else NULL: a plugin may name the file through either
+};
+
+static struct data_root *g_roots;
+static uint32_t g_n_roots;
+
+/* the length of `dir` without its trailing '/' (a lone "/" kept) */
+static size_t dir_len(const char *dir)
+{
+    size_t n = strlen(dir);
+
+    while (n > 1 && dir[n - 1] == '/')
+        n--;
+    return n;
+}
+
+/* the part of `absolute` under `dir`, after its '/'; NULL when it is not under it (or names `dir` itself) */
+static const char *rest_under(const char *dir, const char *absolute)
+{
+    size_t n;
+
+    if (!dir || !dir[0] || !absolute)
+        return NULL;
+    n = dir_len(dir);
+    if (strncmp(absolute, dir, n) == 0 && absolute[n] == '/' && absolute[n + 1] != '\0')
+        return absolute + n + 1;
+    return NULL;
+}
+
+/* `absolute` as the token of the deepest declared root that holds it, malloc'd; NULL under no root */
+static char *root_token(const char *absolute)
+{
+    uint32_t i;
+
+    for (i = 0; absolute && i < g_n_roots; i++)
+    {
+        const char *rest = rest_under(g_roots[i].dir, absolute);
+        char *out;
+
+        if (!rest)
+            rest = rest_under(g_roots[i].real, absolute);
+        if (!rest)
+            continue;
+        out = malloc(strlen(g_roots[i].name) + strlen(rest) + 4u);
+        if (out)
+            sprintf(out, "<%s>/%s", g_roots[i].name, rest);
+        return out;
+    }
+    return NULL;
+}
+
+/* a token of a declared root resolved against the root's directory now, malloc'd; NULL for any other text */
+static char *root_resolve(const char *abstract)
+{
+    uint32_t i;
+
+    if (!abstract || abstract[0] != '<')
+        return NULL;
+    for (i = 0; i < g_n_roots; i++)
+    {
+        const size_t n = strlen(g_roots[i].name);
+        const char *rest = abstract + 1 + n + 2;
+        char *out;
+
+        if (strncmp(abstract + 1, g_roots[i].name, n) != 0 || abstract[1 + n] != '>' || abstract[2 + n] != '/')
+            continue;
+        out = malloc(dir_len(g_roots[i].dir) + strlen(rest) + 2u);
+        if (out)
+            sprintf(out, "%.*s/%s", (int)dir_len(g_roots[i].dir), g_roots[i].dir, rest);
+        return out;
+    }
+    return NULL;
+}
+
+static void roots_free(struct data_root *roots, uint32_t n)
+{
+    for (uint32_t i = 0; roots && i < n; i++)
+    {
+        free(roots[i].name);
+        free(roots[i].dir);
+        free(roots[i].real);
+    }
+    free(roots);
+}
+
+/* deepest first: the longer directory before the shorter, so a root inside another wins */
+static int root_deeper_first(const void *a, const void *b)
+{
+    const size_t la = dir_len(((const struct data_root *)a)->dir), lb = dir_len(((const struct data_root *)b)->dir);
+
+    return la < lb ? 1 : la > lb ? -1 : 0;
+}
+
+/* a root's name: not empty, and no '<', '>' or line break, so its token reads back as the one it is */
+static int root_name_ok(const char *name)
+{
+    return name && name[0] && !strpbrk(name, "<>\n\r");
+}
+
+int lv2_core_path_roots_set(uint32_t n, const char *const *names, const char *const *dirs)
+{
+    struct data_root *roots = NULL;
+    char real[PATH_MAX];
+    uint32_t i;
+
+    assert(n == 0 || (names && dirs));
+    for (i = 0; i < n; i++)
+        if (!root_name_ok(names[i]) || !dirs[i] || dirs[i][0] != '/')
+            return -1;
+    if (n)
+    {
+        roots = calloc(n, sizeof(*roots));
+        if (!roots)
+            return -1;
+    }
+    for (i = 0; i < n; i++)
+    {
+        roots[i].name = strdup(names[i]);
+        roots[i].dir = strndup(dirs[i], dir_len(dirs[i]));
+        roots[i].real = realpath(dirs[i], real) && strcmp(real, roots[i].dir ? roots[i].dir : "") != 0 ? strdup(real) : NULL;
+        if (!roots[i].name || !roots[i].dir)
+        {
+            roots_free(roots, n);
+            return -1;
+        }
+    }
+    if (n > 1)
+        qsort(roots, n, sizeof(*roots), root_deeper_first);
+    roots_free(g_roots, g_n_roots);
+    g_roots = roots;
+    g_n_roots = n;
+    return 0;
+}
+
+/* `absolute` relative to `root` when it is under it, else the token of a declared data root that holds it, else whole:
+ * malloc'd, NULL for no path. The one abstraction both maps use, the instance's (the state root) and a state's (its
+ * folder) */
 static char *path_under(const char *root, const char *absolute)
 {
-    size_t n = root ? strlen(root) : 0;
+    const char *rest = rest_under(root, absolute);
+    char *token;
 
     if (!absolute)
         return NULL;
-    while (n > 1 && root[n - 1] == '/')
-        n--;
-    if (n && strncmp(absolute, root, n) == 0 && absolute[n] == '/' && absolute[n + 1] != '\0')
-        return strdup(absolute + n + 1);
-    return strdup(absolute);
+    if (rest)
+        return strdup(rest);
+    token = root_token(absolute);
+    return token ? token : strdup(absolute);
 }
 
-/* `abstract` back: a relative path joined to `root`, an absolute one (or any, with no root) kept */
+/* `abstract` back: a declared root's token resolved against the root now, a relative path joined to `root`, an absolute
+ * one (or any, with no root) kept */
 static char *path_from(const char *root, const char *abstract)
 {
     char *out;
 
     if (!abstract)
         return NULL;
+    if ((out = root_resolve(abstract)))
+        return out;
     if (abstract[0] == '/' || !root || !root[0])
         return strdup(abstract);
     out = malloc(strlen(root) + strlen(abstract) + 2u);
@@ -1391,7 +1537,8 @@ static char *path_from(const char *root, const char *abstract)
 }
 
 /* state:mapPath: a path under the state root is abstracted relative to it, so a state names its files the same way from
- * any instance of the root; any other path is kept whole, which the feature allows */
+ * any instance of the root; one under a declared data root as the root's token; any other path is kept whole, which
+ * the feature allows */
 static char *inst_abstract_path(LV2_State_Map_Path_Handle h, const char *absolute)
 {
     const struct lv2_core_config *config = lv2_core_config();
@@ -1514,28 +1661,28 @@ static char *scratch_copy(const struct lv2_instance *in, const char *real)
 
 /* a state's state:mapPath, its handle the instance (its map_folder the folder): a file the plugin made in its own
  * directory is copied out first, as lilv's map does; then a path under the folder is stored relative (portable with the
- * folder, owner 2026-12-04), any other kept whole */
+ * folder, owner 2026-12-04), one under a declared data root as the root's token (portable with the root, owner
+ * 2026-12-10), any other kept whole */
 static char *folder_abstract_path(LV2_State_Map_Path_Handle h, const char *absolute)
 {
     const struct lv2_instance *in = h;
     char real[PATH_MAX];
     const int resolved = absolute && realpath(absolute, real) != NULL;
     char *copy = resolved ? scratch_copy(in, real) : NULL;
-    char *out = path_under(in->map_folder, copy ? copy : absolute);
+    const char *src = copy ? copy : absolute;
+    // the folder first, as the plugin named the file and then (the plugin's own path may name the folder through a link
+    // the folder's real path does not) as it resolves; then a declared data root the same two ways; else the path whole
+    const char *rest = rest_under(in->map_folder, src);
+    char *out;
 
-    // the plugin's own path may name the folder through a link the folder's real path does not
-    if (!copy && out && out[0] == '/' && resolved)
-    {
-        char *again = path_under(in->map_folder, real);
-
-        if (again && again[0] != '/')
-        {
-            free(out);
-            out = again;
-        }
-        else
-            free(again);
-    }
+    if (!rest && !copy && resolved)
+        rest = rest_under(in->map_folder, real);
+    if (rest)
+        out = strdup(rest);
+    else if (!(out = root_token(src)) && !copy && resolved)
+        out = root_token(real);
+    if (!rest && !out && src)
+        out = strdup(src);
     free(copy);
     return out;
 }

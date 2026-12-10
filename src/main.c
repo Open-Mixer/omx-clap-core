@@ -957,7 +957,9 @@ int main(int argc, char **argv)
                     "                                 line (chain_expect, mono_in_stereo, mixed_width,\n"
                     "                                 chain_members=<the most members of a chain>), and exit\n"
                     "  -h, --help                     print this help and exit\n"
-                    "A crash ends the host without a core dump; " QUIET_DEATH_KEEP_CORES_ENV "=1 keeps it.\n",
+                    "A crash ends the host without a core dump; " QUIET_DEATH_KEEP_CORES_ENV "=1 keeps it.\n"
+                    "$" PATH_ROOTS_ENV ": the data roots an LV2 state names a file by, one <name>=<directory> a line;\n"
+                    "a file under one is saved as <name>/<path>, and found again under the root as it is at the load.\n",
                 argv[0]);
                 exit(EXIT_SUCCESS);
         }

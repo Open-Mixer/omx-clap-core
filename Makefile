@@ -739,6 +739,8 @@ test-no-backcompat:
 test-dev-so-runtime-dep:
 	python3 tests/dev_so_runtime_dep.py --self-test
 	python3 tests/dev_so_runtime_dep.py .
+	python3 tests/pc_requires_deps.py --self-test
+	python3 tests/pc_requires_deps.py .
 
 # no hand-kept version floor (owner ruling 2026-11-24): no packaging/deps.txt, no relation on a number or a hand-kept macro/variable in
 # the spec, debian/control, a .pc template, a workflow or this Makefile, no pkg-config --atleast-version, no install pinned by name, and a

@@ -3201,6 +3201,46 @@ static int configure_lv2_with(const char *root, char why[OMX_CLAP_LV2_WHY_MAX])
     }
 }
 
+/* the data roots whoever started the host declared (lv2-as-clap-adapter spec §6.5, owner 2026-12-10): OMX_CLAP_PATH_ROOTS,
+ * one root a line, `<name>=<absolute directory>` (the name up to the first '='), handed to the LV2 adapter so a state
+ * stores a sample under a root as `<name>/relative/path`. A Zynthian declares its own (zynthian_portable_path.py's
+ * table); plugin-hostd's workers inherit the daemon's environment. A list that does not read is said once and no root
+ * is declared: every path then stays as the plugin gave it, as before */
+static void configure_path_roots(void)
+{
+    const char *env = getenv(PATH_ROOTS_ENV);
+    char *copy, *line, *save = NULL, why[OMX_CLAP_LV2_WHY_MAX] = "";
+    const char *names[64], *dirs[64];
+    uint32_t n = 0;
+    int bad = 0;
+
+    if (!env || !*env)
+        return;
+    copy = strdup(env);
+    if (!copy)
+        return;
+    for (line = strtok_r(copy, "\n", &save); line; line = strtok_r(NULL, "\n", &save))
+    {
+        char *eq = strchr(line, '=');
+
+        if (!*line)
+            continue;
+        if (!eq || n == sizeof(names) / sizeof(names[0]))
+        {
+            bad = 1;
+            break;
+        }
+        *eq = '\0';
+        names[n] = line;
+        dirs[n++] = eq + 1;
+    }
+    if (bad || omx_clap_lv2_path_roots(n, names, dirs, why) != 0)
+        fprintf(stderr, PATH_ROOTS_ENV " does not read as lines of <name>=<absolute directory> (at most %zu): no data root "
+                        "is declared, and a state keeps its paths as the plugin gives them%s%s\n",
+                sizeof(names) / sizeof(names[0]), why[0] ? ": " : "", why);
+    free(copy);
+}
+
 /* the adapter with a state root, so state:makePath is offered; a root that cannot be made or written leaves it
  * unoffered, said once, and a plugin that requires it is refused at add (hosting.features.missing) as before */
 static void configure_lv2(void)
@@ -3227,6 +3267,8 @@ static void configure_lv2(void)
     }
     if (!g_lv2_ready)
         fprintf(stderr, "the LV2 adapter refused its configuration: %s; no LV2 plugin can be added\n", why);
+    if (g_lv2_ready)
+        configure_path_roots();
 }
 
 // JACK's xrun callback, on a thread of its own, registered on every client the host owns with that client as its

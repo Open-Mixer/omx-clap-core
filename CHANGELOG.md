@@ -4,6 +4,16 @@
 
 Lines for the next release; the release moves them into debian/changelog and the spec.
 
+- A sample in a data directory is portable with its data root (lv2-as-clap-adapter spec §6.5, owner 2026-12-10): the
+  host declares its data roots once, `OMX_CLAP_PATH_ROOTS` for omx-clap-host (one `<name>=<directory>` a line, what a
+  Zynthian derives from zynthian_portable_path.py's table; plugin-hostd's workers inherit it), `omx_clap_lv2_path_roots`
+  for a host of the library. A state saved into a folder stores a file under a root as `<name>/<path>` (the deepest
+  root, the state's folder first), and a load resolves it under the root as it is then; an absolute path an old state
+  holds loads as before. samplv1 through plugin-hostd stored `file:///.../my-data/files/Samples/tone 440.wav`, lost
+  when the data root moved. `make test-properties` arm rooted: the state names "<files:User>/Samples/gain.txt", the
+  moved root plays at -12.00 dB and reads the file under it, a file under no root stays absolute; two sabotage arms (no
+  root found at the save, no token resolved at the restore) red. A CLAP plugin's state is its own bytes: its paths stay
+  as the plugin wrote them.
 - An LV2 plugin's numeric patch parameters carry their pg:group as the CLAP parameter's module and are listed in
   Zynthian's generic order (#326): display priority plus a million times the group's, highest first, ties in URI
   order. The ids stay the URIs' order. No plugin is known by name: a plugin whose TTL lacks an order is given one by a

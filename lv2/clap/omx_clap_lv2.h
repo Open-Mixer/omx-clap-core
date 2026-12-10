@@ -110,6 +110,14 @@ int omx_clap_lv2_saved_drop(const char *saved_dir, char why[OMX_CLAP_LV2_WHY_MAX
  * POST: lv2_core_state_folder_set(dir) holds: the adapter's next state saves and loads use that folder, or none. */
 void omx_clap_lv2_state_folder_set(const char *dir);
 
+/** [main-thread] The data roots the host declares (lv2_core_path_roots_set): a state's save stores a path under one as
+ * `<name>/relative/path`, and a restore resolves the token against the root's directory as it is then, so a moved data
+ * root gives the plugin the same file. Declared once, by whoever starts the host (omx-clap-host: OMX_CLAP_PATH_ROOTS),
+ * never per plugin; `n` 0 clears them.
+ * PRE: each name not empty, with no '<', '>' or line break; each directory absolute.
+ * POST: 0 and the roots are these, or -1 with `why` lv2.path-roots.invalid and the roots unchanged. */
+int omx_clap_lv2_path_roots(uint32_t n, const char *const *names, const char *const *dirs, char why[OMX_CLAP_LV2_WHY_MAX]);
+
 /* [main-thread] The CLAP parameter that is the numeric patch:writable property `uri` of a plugin this adapter created (an
  * id above the port indices): true and *id filled; false for a URI no numeric patch property has, or for a plugin the
  * adapter did not create. A host that names a property by its URI (patch_set, patch_get) writes it as that parameter. */

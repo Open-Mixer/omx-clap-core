@@ -707,6 +707,16 @@ int lv2_instance_has_worker(const struct lv2_instance *in);
  * POST: the state folder is `dir`'s real path (`dir` as given when it does not resolve), or none for NULL or "". */
 void lv2_core_state_folder_set(const char *dir);
 
+/** [main] The data roots the host declares, `n` of them: `names[i]` the root's name (not empty, no '<', '>' or line break)
+ * and `dirs[i]` its absolute directory. A state's save stores a path under a root as the root's token,
+ * `<name>/relative/path` (the deepest root that holds it; a path under the state's folder stays relative to the folder);
+ * a restore resolves a token against the directory its root names at that time, so a moved data root, or a USB stick
+ * mounted under another label, gives the plugin the same file (lv2-as-clap-adapter spec §6.5, owner 2026-12-10). A token
+ * of a root not declared is no path the map knows: it is resolved as any relative path, and names no file. 0 clears.
+ * PRE: every name and directory as above.
+ * POST: 0 and the roots are these, or -1 and the roots are unchanged (a bad name or directory, or no memory). */
+int lv2_core_path_roots_set(uint32_t n, const char *const *names, const char *const *dirs);
+
 /** [main] The instance's state as LV2 Turtle, lilv's own format, malloc'd for the caller to free. NULL before the first
  * activate (there is no handle to read), or when lilv refuses.
  * PRE: none (a NULL `in` answers NULL).

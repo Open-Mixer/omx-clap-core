@@ -13,6 +13,11 @@
  *   portable a state saved into a folder that holds the file names it relative to that folder; the folder moved whole,
  *            a fresh instance loaded from the new place plays at -12.00 dB and reads the file at its new place
  *            (lv2-as-clap-adapter spec §6.5, owner 2026-12-04)
+ *   rooted   a state saved into a folder elsewhere names a file under a declared data root by the root's token,
+ *            <files:User>/Samples/gain.txt, never the root's directory; the root moved (another image, another
+ *            device) and declared again, a fresh instance loaded from the state plays at -12.00 dB and reads the file
+ *            under the moved root; a root inside another wins, and a file under no root stays absolute (spec §6.5,
+ *            owner 2026-12-10)
  *   asked    the #asked twin, Sfizz's way (plugin-hostd#396): it echoes no set, holds a path only once it read the file,
  *            and answers a patch:Get with an object of its own type on an output that lists more than patch:Message.
  *            Its value is what the plugin answers: "" right after the set while the file is unread (never the host's
@@ -308,6 +313,100 @@ int main(int argc, char **argv)
         CHECK(find(b, "gainfile", &path) && reads_back(b, path.id, moved), "portable: and reads the file at its new place");
         omx_clap_host_unpublish(b, 10, 1000000);
         omx_clap_host_close(b);
+    }
+
+    /* rooted: a file under a declared data root is stored as the root's token, and the root moves */
+    {
+        char user1[PATH_MAX / 4], user2[PATH_MAX / 4], deep[PATH_MAX / 2], snap[PATH_MAX / 2], inner[PATH_MAX], moved[PATH_MAX];
+        const char *names[2] = { "files:User", "data:User" };
+        const char *dirs[2];
+
+        snprintf(user1, sizeof(user1), "%.*s/image-a", PATH_MAX / 8, dir);
+        snprintf(user2, sizeof(user2), "%.*s/image-b", PATH_MAX / 8, dir);
+        snprintf(deep, sizeof(deep), "%s/files", user1);
+        snprintf(inner, sizeof(inner), "%s/Samples", deep);
+        snprintf(snap, sizeof(snap), "%.*s/snapshot", PATH_MAX / 8, dir);
+        if (mkdir(user1, 0700) != 0 || mkdir(deep, 0700) != 0 || mkdir(inner, 0700) != 0 || mkdir(snap, 0700) != 0)
+            return 2;
+        snprintf(inner, sizeof(inner), "%s/Samples/gain.txt", deep);
+        snprintf(moved, sizeof(moved), "%s/files/Samples/gain.txt", user2);
+        if (!(f = fopen(inner, "w")))
+            return 2;
+        fprintf(f, "-12\n");
+        fclose(f);
+        // the User root's files folder, and a root around it (the device's whole data tree): the deeper one names it
+        dirs[0] = deep;
+        dirs[1] = user1;
+        CHECK(omx_clap_lv2_path_roots(2, names, dirs, lv2_why) == 0, "rooted: the data roots are declared (%s)", lv2_why);
+        {
+            const char *bad_names[1] = { "files<User>" };
+            const char *bad_dirs[1] = { "relative/dir" };
+
+            CHECK(omx_clap_lv2_path_roots(1, bad_names, dirs, lv2_why) == -1 && !strcmp(lv2_why, "lv2.path-roots.invalid") &&
+                      omx_clap_lv2_path_roots(1, names, bad_dirs, lv2_why) == -1,
+                  "rooted: a name with '<' or '>' and a relative directory are refused, the roots unchanged (%s)", lv2_why);
+        }
+        if (!(a = open_one(entry, NULL, 0)))
+            return 1;
+        unset = level_steady(a);
+        CHECK(find(a, "gainfile", &path) && omx_clap_host_property_set(a, path.id, inner, why) == 0, "rooted: the path is set (%s)", why);
+        (void)level_after(a, unset, 1e-6f);
+        set = level_steady(a);
+        CHECK(fabs(20.0 * log10((double)set / (double)unset) + 12.0) < 0.01, "rooted: -12.00 dB (%.3f)",
+              20.0 * log10((double)set / (double)unset));
+        omx_clap_lv2_state_folder_set(snap);
+        CHECK(omx_clap_host_state_save(a, state, sizeof(state) - 1u, &state_len) == 0 && state_len > 0,
+              "rooted: the state saves into a folder outside the root");
+        omx_clap_lv2_state_folder_set(NULL);
+        state[state_len] = '\0';
+        CHECK(!strstr((const char *)state, user1) && strstr((const char *)state, "\"<files:User>/Samples/gain.txt\""),
+              "rooted: the state names the file by its root's token, never %s", user1);
+        if (getenv("PROPERTIES_TEST_DUMP"))
+            fwrite(state, 1, state_len, stderr);
+        // a file under no root keeps its absolute path
+        CHECK(omx_clap_host_property_set(a, path.id, file, why) == 0, "rooted: a file under no root is set (%s)", why);
+        CHECK(reads_back(a, path.id, file), "rooted: and read back");
+        {
+            unsigned char other[65536];
+            size_t other_len = 0;
+
+            omx_clap_lv2_state_folder_set(snap);
+            CHECK(omx_clap_host_state_save(a, other, sizeof(other) - 1u, &other_len) == 0 && other_len > 0,
+                  "rooted: the state with a file under no root saves");
+            omx_clap_lv2_state_folder_set(NULL);
+            other[other_len] = '\0';
+            CHECK(strstr((const char *)other, file) != NULL && !strstr((const char *)other, "<files:User>"),
+                  "rooted: a file under no root stays absolute, %s", file);
+        }
+        omx_clap_host_unpublish(a, 10, 1000000);
+        omx_clap_host_close(a);
+        // the device's data tree moves, and the host that loads declares the roots where they are now
+        CHECK(rename(user1, user2) == 0, "rooted: the data root moves to %s", user2);
+        snprintf(deep, sizeof(deep), "%s/files", user2);
+        dirs[0] = deep;
+        dirs[1] = user2;
+        lv2_why[0] = '\0';
+        CHECK(omx_clap_lv2_path_roots(2, names, dirs, lv2_why) == 0, "rooted: the moved roots are declared (%s)", lv2_why);
+        omx_clap_lv2_state_folder_set(snap);
+        {
+            char lwhy[OMX_CLAP_WHY_MAX] = "";
+
+            b = NULL;
+            CHECK(omx_clap_host_open_entry(entry, FIXTURE_URI, &b, lwhy) == 0 && b, "rooted: a fresh instance opens (%s)", lwhy);
+            if (!b)
+                return 1;
+            CHECK(omx_clap_host_state_load(b, state, state_len) == 0, "rooted: it loads the state");
+            omx_clap_lv2_state_folder_set(NULL);
+            CHECK(omx_clap_host_activate(b, RATE, BLOCK, lwhy) == 0, "rooted: it activates (%s)", lwhy);
+            omx_clap_host_publish(b, pthread_self());
+        }
+        restored = level_steady(b);
+        CHECK(fabs(20.0 * log10((double)restored / 0.5) + 12.0) < 0.01, "rooted: the state plays at -12.00 dB under the moved root (%.3f)",
+              20.0 * log10((double)restored / 0.5));
+        CHECK(find(b, "gainfile", &path) && reads_back(b, path.id, moved), "rooted: and reads the file under the moved root");
+        omx_clap_host_unpublish(b, 10, 1000000);
+        omx_clap_host_close(b);
+        CHECK(omx_clap_lv2_path_roots(0, NULL, NULL, lv2_why) == 0, "rooted: the roots are cleared");
     }
 
     /* asked: the value is the plugin's, asked of it, never the host's last write */

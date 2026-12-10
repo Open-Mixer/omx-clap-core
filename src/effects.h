@@ -60,6 +60,10 @@
 
 /* the state root -s names, before effects_init; NULL for the default ($XDG_STATE_HOME/omx-clap-host) */
 void effects_set_state_root(const char *dir);
+
+/* the environment variable that declares the LV2 adapter's data roots, one `<name>=<absolute directory>` a line
+ * (lv2-as-clap-adapter spec §6.5): read once, with the adapter's configuration */
+#define PATH_ROOTS_ENV "OMX_CLAP_PATH_ROOTS"
 /** The host's start, once, before the first effects_add: the note trace, the CLAP core, the chains, the LV2 adapter, the
  * windows, the xrun report, and --ump-input=alsa's sequencer client.
  * PRE: none.

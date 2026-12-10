@@ -78,9 +78,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # the file VERSION is the one version the Makefile, the library and the programs carry
+      # the file VERSION is the one version the Makefile, the library and the programs carry; every site is listed in
+      # version-sites.txt, the list ops devel-bump.py raises
       - name: VERSION is the spec's Version and the newest debian/changelog entry
-        run: make version-check
+        uses: Open-Mixer/.github/.github/actions/version-sites@openmixer-v1
 
   # the checks every OpenMixer repository runs on what it publishes: commit messages, private references, no local copy
   # of either (the commit-msg hook the shared stub byte for byte), from Open-Mixer/.github and nowhere else
